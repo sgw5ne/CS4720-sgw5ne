@@ -32,6 +32,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -40,7 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -328,6 +335,8 @@ private fun GroupContent(
     onEventClick: (Event) -> Unit,
     onInviteFriendsClick: () -> Unit
 ) {
+    var showPast by rememberSaveable { mutableStateOf(false) }
+
     LazyColumn(
         // Extra bottom padding so the last row can scroll clear of the FAB.
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
@@ -343,18 +352,36 @@ private fun GroupContent(
             )
         }
 
-        item(key = "events-header") { SectionHeader(R.string.group_upcoming_events) }
-        if (uiState.events.isEmpty()) {
+        item(key = "events-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(R.string.group_events)
+                // Past events stay here so their photos and videos can still be found.
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !showPast,
+                        onClick = { showPast = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) { Text(stringResource(R.string.group_events_upcoming)) }
+                    SegmentedButton(
+                        selected = showPast,
+                        onClick = { showPast = true },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) { Text(stringResource(R.string.group_events_past)) }
+                }
+            }
+        }
+        val events = if (showPast) uiState.pastEvents else uiState.events
+        if (events.isEmpty()) {
             item(key = "events-empty") {
                 Text(
-                    text = stringResource(R.string.group_no_events),
+                    text = stringResource(if (showPast) R.string.group_no_past_events else R.string.group_no_events),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
         } else {
-            items(uiState.events, key = { "event-${it.id}" }) { event ->
+            items(events, key = { "event-${it.id}" }) { event ->
                 EventCard(event = event, onClick = { onEventClick(event) })
             }
         }

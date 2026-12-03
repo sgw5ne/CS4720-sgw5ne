@@ -45,9 +45,12 @@ class EventRepository(
     fun observeMyCalendar(): Flow<List<Event>> =
         observe(uid?.let { events.whereArrayContains("memberIds", it) }, upcomingOnly = false)
 
-    /** Upcoming events in one group, whether or not the current user is going. */
-    fun observeGroupEvents(groupId: String): Flow<List<Event>> =
-        observe(events.whereEqualTo("groupId", groupId), upcomingOnly = true)
+    /**
+     * Events in one group, whether or not the current user is going: upcoming ones only,
+     * or with [upcomingOnly] false, past ones too.
+     */
+    fun observeGroupEvents(groupId: String, upcomingOnly: Boolean = true): Flow<List<Event>> =
+        observe(events.whereEqualTo("groupId", groupId), upcomingOnly)
 
     /** One event, live. Emits null if it doesn't exist (e.g. it was deleted). */
     fun observeEvent(eventId: String): Flow<Event?> = callbackFlow {

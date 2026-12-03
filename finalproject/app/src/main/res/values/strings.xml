@@ -157,7 +157,10 @@
 
     <!-- Group page -->
     <string name="group_new_event">New event</string>
-    <string name="group_upcoming_events">Upcoming events</string>
+    <string name="group_events">Events</string>
+    <string name="group_events_upcoming">Upcoming</string>
+    <string name="group_events_past">Past</string>
+    <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos and videos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>
     <string name="group_unknown_member">Unknown member</string>

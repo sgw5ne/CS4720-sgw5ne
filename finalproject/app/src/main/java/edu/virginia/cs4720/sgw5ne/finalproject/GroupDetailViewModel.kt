@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 data class GroupMember(
     val uid: String,
@@ -43,7 +45,10 @@ sealed interface GroupMessage {
 data class GroupDetailUiState(
     val group: Group? = null,
     val members: List<GroupMember> = emptyList(),
+    /** Today onward, soonest first. */
     val events: List<Event> = emptyList(),
+    /** Before today, most recent first, so their photos and videos stay reachable. */
+    val pastEvents: List<Event> = emptyList(),
     val isLoading: Boolean = true,
     /** Loaded, but the group doesn't exist (or you can no longer see it). */
     val isMissing: Boolean = false,
@@ -98,9 +103,14 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 }
         }
         viewModelScope.launch {
-            eventRepository.observeGroupEvents(groupId)
+            eventRepository.observeGroupEvents(groupId, upcomingOnly = false)
                 .catch { e -> _uiState.update { it.copy(errorRes = firebaseErrorMessage(e)) } }
-                .collect { events -> _uiState.update { it.copy(events = events) } }
+                .collect { all ->
+                    // Same cut-off as Home: an event counts as upcoming for the whole day it's on.
+                    val startOfToday = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val (upcoming, past) = all.partition { it.startMillis >= startOfToday }
+                    _uiState.update { it.copy(events = upcoming, pastEvents = past.sortedByDescending { e -> e.startMillis }) }
+                }
         }
         viewModelScope.launch {
             friendRepository.observeFriends()
