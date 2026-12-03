@@ -37,29 +37,32 @@ service cloud.firestore {
     }
 
     // ---------- groups/{groupId} ----------
-    // Plan: read = members, or anyone if isPublic.
+    // Every group is invite-only.
+    //       read = members only.
     //       create = any signed-in user, listed as owner, only admin and only member.
-    //       update = admins edit details; anyone adds only themselves to a public group;
+    //       update = admins edit details; someone with an invite adds only themselves;
     //                members except the owner remove only themselves.
     //       delete = owner only.
     function validGroupDetails(data) {
       return data.name is string
         && data.name.size() >= 1 && data.name.size() <= 40
-        && data.nameLower == data.name.lower()
-        && data.isPublic is bool;
+        && data.nameLower == data.name.lower();
     }
 
     function changedOnly(fields) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
+    function hasInvite(groupId) {
+      return exists(/databases/$(database)/documents/invites/$(groupId + '_' + request.auth.uid));
+    }
+
     match /groups/{groupId} {
-      allow read: if signedIn()
-        && (resource.data.isPublic || request.auth.uid in resource.data.memberIds);
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(
-             ['name', 'nameLower', 'isPublic', 'ownerId', 'adminIds', 'memberIds', 'createdAt'])
+             ['name', 'nameLower', 'ownerId', 'adminIds', 'memberIds', 'createdAt'])
         && validGroupDetails(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.adminIds == [request.auth.uid]
@@ -69,10 +72,11 @@ service cloud.firestore {
       allow update: if signedIn() && (
         // Admins edit the group's details (not who's in it).
         (request.auth.uid in resource.data.adminIds
-          && changedOnly(['name', 'nameLower', 'isPublic'])
+          && changedOnly(['name', 'nameLower'])
           && validGroupDetails(request.resource.data))
-        // Anyone joins a public group by adding only themselves.
-        || (resource.data.isPublic
+        // Someone who was invited joins by adding only themselves. The app deletes the
+        // invite in the same batch; exists() sees the invite as it was before the batch.
+        || (hasInvite(groupId)
           && !(request.auth.uid in resource.data.memberIds)
           && changedOnly(['memberIds'])
           && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]))
@@ -162,6 +166,39 @@ service cloud.firestore {
         && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
 
       // TODO: events/{eventId}/responses
+    }
+
+    // ---------- invites/{groupId}_{inviteeId} ----------
+    // How people get into an invite-only group. One invite per person per group.
+    //       read / delete = the person invited (accept or decline) or whoever sent it.
+    //       create / update = any member of the group inviting someone not in it yet
+    //                         (inviting again just refreshes the invite).
+    function validInvite(inviteId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(
+               ['groupId', 'groupName', 'inviteeId', 'inviterId', 'inviterName', 'createdAt'])
+        && data.groupId is string
+        && data.inviteeId is string
+        && inviteId == data.groupId + '_' + data.inviteeId
+        && data.inviterId == request.auth.uid
+        && data.inviteeId != request.auth.uid
+        && isGroupMember(data.groupId)
+        && !(data.inviteeId in groupData(data.groupId).memberIds)
+        && data.groupName == groupData(data.groupId).name
+        && exists(/databases/$(database)/documents/users/$(data.inviteeId))
+        && data.inviterName
+             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
+        && data.createdAt == request.time;
+    }
+
+    function isInviteeOrInviter() {
+      return request.auth.uid == resource.data.inviteeId
+        || request.auth.uid == resource.data.inviterId;
+    }
+
+    match /invites/{inviteId} {
+      allow read, delete: if signedIn() && isInviteeOrInviter();
+      allow create, update: if signedIn() && validInvite(inviteId);
     }
   }
 }

@@ -13,7 +13,7 @@ import kotlinx.coroutines.tasks.await
  * Reads and writes the Firestore `groups` collection.
  *
  * Document shape (groups/{groupId}):
- *   name: String, nameLower: String, isPublic: Boolean,
+ *   name: String, nameLower: String,
  *   ownerId: uid, adminIds: [uid], memberIds: [uid], createdAt: Timestamp
  */
 class GroupRepository(
@@ -61,14 +61,16 @@ class GroupRepository(
         awaitClose { registration.remove() }
     }
 
-    /** Creates a group with the current user as its owner, only admin and only member. */
-    suspend fun createGroup(name: String, isPublic: Boolean): String {
+    /**
+     * Creates an invite-only group with the current user as its owner, only admin and only member.
+     * Others join by accepting an invite (see [InviteRepository]).
+     */
+    suspend fun createGroup(name: String): String {
         val uid = auth.currentUser?.uid ?: error("Must be signed in to create a group")
         val doc = groups.add(
             mapOf(
                 "name" to name,
                 "nameLower" to name.lowercase(),
-                "isPublic" to isPublic,
                 "ownerId" to uid,
                 "adminIds" to listOf(uid),
                 "memberIds" to listOf(uid),
@@ -88,7 +90,6 @@ class GroupRepository(
             id = id,
             name = name,
             memberCount = memberIds.size,
-            isPublic = getBoolean("isPublic") ?: false,
             ownerId = getString("ownerId").orEmpty(),
             adminIds = adminIds,
             memberIds = memberIds,

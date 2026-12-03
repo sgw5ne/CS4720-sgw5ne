@@ -1,29 +1,6 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,33 +15,54 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.Invite
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
- * Groups: the groups you belong to, live from Firestore. Each card shows the group name,
- * member count and public/private, with a "Members" button; "New group" (bottom-right)
- * opens a dialog that creates the group in Firestore.
+ * Groups: invitations waiting for you (Accept / Decline), then the groups you belong to,
+ * all live from Firestore. Groups are invite-only. "New group" (bottom-right) opens a
+ * dialog that creates one; people are invited from Search.
  */
 @Composable
 fun GroupsScreen(
@@ -72,9 +70,12 @@ fun GroupsScreen(
     onGroupClick: (Group) -> Unit,
     onMembersClick: (Group) -> Unit,
     onNewGroupClick: () -> Unit,
-    onCreateGroup: (name: String, isPublic: Boolean) -> Unit,
+    onCreateGroup: (name: String) -> Unit,
     onDismissCreateDialog: () -> Unit,
     onCreatedMessageShown: () -> Unit,
+    onAcceptInvite: (Invite) -> Unit,
+    onDeclineInvite: (Invite) -> Unit,
+    onInviteMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -84,6 +85,17 @@ fun GroupsScreen(
         if (createdMessage != null) {
             snackbarHostState.showSnackbar(createdMessage)
             onCreatedMessageShown()
+        }
+    }
+    val inviteMessage = when {
+        uiState.inviteErrorRes != null -> stringResource(uiState.inviteErrorRes)
+        uiState.joinedGroupName != null -> stringResource(R.string.groups_joined, uiState.joinedGroupName)
+        else -> null
+    }
+    LaunchedEffect(inviteMessage) {
+        if (inviteMessage != null) {
+            snackbarHostState.showSnackbar(inviteMessage)
+            onInviteMessageShown()
         }
     }
 
@@ -127,13 +139,30 @@ fun GroupsScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                uiState.groups.isEmpty() -> EmptyGroups(modifier = Modifier.fillMaxSize())
+                uiState.groups.isEmpty() && uiState.invites.isEmpty() ->
+                    EmptyGroups(modifier = Modifier.fillMaxSize())
                 else -> LazyColumn(
                     // Extra bottom padding so the last card can scroll clear of the FAB.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (uiState.invites.isNotEmpty()) {
+                        item(key = "invites-header") { SectionHeader(R.string.groups_invitations) }
+                        items(uiState.invites, key = { "invite-${it.id}" }) { invite ->
+                            InviteCard(
+                                invite = invite,
+                                isResponding = uiState.respondingInviteId == invite.id,
+                                // One response at a time, so a double tap can't fire twice.
+                                enabled = uiState.respondingInviteId == null,
+                                onAccept = { onAcceptInvite(invite) },
+                                onDecline = { onDeclineInvite(invite) }
+                            )
+                        }
+                        if (uiState.groups.isNotEmpty()) {
+                            item(key = "groups-header") { SectionHeader(R.string.groups_your_groups) }
+                        }
+                    }
                     items(uiState.groups, key = { it.id }) { group ->
                         GroupCard(
                             group = group,
@@ -156,17 +185,16 @@ fun GroupsScreen(
     }
 }
 
-/** "New group" form: a name and a public/private switch. */
+/** "New group" form: just a name. Every group is invite-only. */
 @Composable
 private fun CreateGroupDialog(
     isCreating: Boolean,
     @StringRes errorRes: Int?,
-    onCreate: (name: String, isPublic: Boolean) -> Unit,
+    onCreate: (name: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     // rememberSaveable so a half-typed name survives rotation.
     var name by rememberSaveable { mutableStateOf("") }
-    var isPublic by rememberSaveable { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -187,40 +215,15 @@ private fun CreateGroupDialog(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onCreate(name, isPublic) }),
+                    keyboardActions = KeyboardActions(onDone = { onCreate(name) }),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // The whole row toggles the switch, giving a large touch target
-                // and one TalkBack announcement ("Public group, switch, on").
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = isPublic,
-                            enabled = !isCreating,
-                            role = Role.Switch,
-                            onValueChange = { isPublic = it }
-                        )
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.groups_public),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(
-                                if (isPublic) R.string.groups_public_explainer else R.string.groups_private_explainer
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = isPublic, onCheckedChange = null, enabled = !isCreating)
-                }
+                Text(
+                    text = stringResource(R.string.groups_invite_only_explainer),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 if (errorRes != null) {
                     Text(
@@ -233,7 +236,7 @@ private fun CreateGroupDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name, isPublic) }, enabled = !isCreating) {
+            TextButton(onClick = { onCreate(name) }, enabled = !isCreating) {
                 LoadingButtonContent(isCreating, stringResource(R.string.groups_create))
             }
         },
@@ -243,6 +246,48 @@ private fun CreateGroupDialog(
             }
         }
     )
+}
+
+/** An invitation: the group's name, who sent it, and Accept / Decline. */
+@Composable
+private fun InviteCard(
+    invite: Invite,
+    isResponding: Boolean,
+    enabled: Boolean,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = invite.groupName,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (invite.inviterName.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.groups_invited_by, invite.inviterName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onAccept, enabled = enabled) {
+                    LoadingButtonContent(isResponding, stringResource(R.string.groups_invite_accept))
+                }
+                OutlinedButton(onClick = onDecline, enabled = enabled) {
+                    Text(stringResource(R.string.groups_invite_decline))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -270,11 +315,7 @@ private fun GroupCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(
-                        R.string.groups_count_and_visibility,
-                        pluralStringResource(R.plurals.groups_member_count, group.memberCount, group.memberCount),
-                        stringResource(if (group.isPublic) R.string.groups_public else R.string.groups_private)
-                    ),
+                    text = pluralStringResource(R.plurals.groups_member_count, group.memberCount, group.memberCount),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -286,6 +327,18 @@ private fun GroupCard(
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeader(@StringRes textRes: Int) {
+    Text(
+        text = stringResource(textRes),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(top = 8.dp, start = 8.dp)
+            .semantics { heading() }
+    )
 }
 
 @Composable
@@ -307,11 +360,14 @@ private fun EmptyGroups(modifier: Modifier = Modifier) {
     }
 }
 
-// Sample data is for previews only; the real app will load groups from Firestore.
+// Sample data is for previews only; the real app loads groups and invites from Firestore.
 private val previewGroups = listOf(
-    Group("me", "Me", 1, isPublic = false),
-    Group("1", "Fun Group 1", 13, isPublic = true),
-    Group("2", "Mobile Apps", 24, isPublic = true),
+    Group("me", "Me", 1),
+    Group("1", "Fun Group 1", 13),
+    Group("2", "Mobile Apps", 24),
+)
+private val previewInvites = listOf(
+    Invite("3_me", "3", "Climbing Club", "alex"),
 )
 
 @Preview(showBackground = true, showSystemUi = true)
@@ -322,13 +378,16 @@ private fun GroupsScreenPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.GROUPS, onTabSelected = {}) }
         ) { padding ->
             GroupsScreen(
-                uiState = GroupsUiState(groups = previewGroups, isLoading = false),
+                uiState = GroupsUiState(groups = previewGroups, invites = previewInvites, isLoading = false),
                 onGroupClick = {},
                 onMembersClick = {},
                 onNewGroupClick = {},
-                onCreateGroup = { _, _ -> },
+                onCreateGroup = {},
                 onDismissCreateDialog = {},
                 onCreatedMessageShown = {},
+                onAcceptInvite = {},
+                onDeclineInvite = {},
+                onInviteMessageShown = {},
                 modifier = Modifier.padding(padding)
             )
         }
@@ -347,9 +406,12 @@ private fun GroupsScreenCreateDialogDarkPreview() {
                 onGroupClick = {},
                 onMembersClick = {},
                 onNewGroupClick = {},
-                onCreateGroup = { _, _ -> },
+                onCreateGroup = {},
                 onDismissCreateDialog = {},
                 onCreatedMessageShown = {},
+                onAcceptInvite = {},
+                onDeclineInvite = {},
+                onInviteMessageShown = {},
                 modifier = Modifier.padding(padding)
             )
         }

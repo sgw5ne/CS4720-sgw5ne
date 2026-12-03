@@ -127,11 +127,7 @@ private fun GroupContent(
     ) {
         item(key = "summary") {
             Text(
-                text = stringResource(
-                    R.string.groups_count_and_visibility,
-                    pluralStringResource(R.plurals.groups_member_count, group.memberCount, group.memberCount),
-                    stringResource(if (group.isPublic) R.string.groups_public else R.string.groups_private)
-                ),
+                text = pluralStringResource(R.plurals.groups_member_count, group.memberCount, group.memberCount),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 44.dp) // lines up under the group name
@@ -226,7 +222,7 @@ private fun GroupDetailScreenPreview() {
         Surface(color = MaterialTheme.colorScheme.background) {
             GroupDetailScreen(
                 uiState = GroupDetailUiState(
-                    group = Group("1", "Fun Group 1", 3, isPublic = true),
+                    group = Group("1", "Fun Group 1", 3),
                     members = listOf(
                         GroupMember("a", "lcgwilliam", isOwner = true, isAdmin = true),
                         GroupMember("b", "alex", isOwner = false, isAdmin = false),

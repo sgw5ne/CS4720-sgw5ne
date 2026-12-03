@@ -176,17 +176,23 @@ fun AppNavHost(
                 onNewGroupClick = viewModel::openCreateDialog,
                 onCreateGroup = viewModel::createGroup,
                 onDismissCreateDialog = viewModel::dismissCreateDialog,
-                onCreatedMessageShown = viewModel::onCreatedMessageShown
+                onCreatedMessageShown = viewModel::onCreatedMessageShown,
+                onAcceptInvite = viewModel::acceptInvite,
+                onDeclineInvite = viewModel::declineInvite,
+                onInviteMessageShown = viewModel::onInviteMessageShown
             )
         }
 
         composable(Routes.SEARCH) {
+            val viewModel: SearchViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
             SearchScreen(
-                groups = emptyList(), // TODO: public groups matching the query, from Firestore
-                events = emptyList(), // TODO: upcoming events matching the query, from Firestore
-                onQueryChange = { /* TODO: pass to a ViewModel that queries Firestore */ },
-                onGroupClick = { /* TODO: open group / join */ },
-                onEventClick = { navController.navigate(Routes.event(it.id)) }
+                uiState = uiState,
+                onQueryChange = viewModel::onQueryChange,
+                onInviteClick = viewModel::openInviteDialog,
+                onGroupSelected = viewModel::invite,
+                onDismissInviteDialog = viewModel::dismissInviteDialog,
+                onSentInviteShown = viewModel::onSentInviteShown
             )
         }
 

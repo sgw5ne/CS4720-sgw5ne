@@ -92,15 +92,17 @@
     <!-- Groups -->
     <string name="groups_new_group">New group</string>
     <string name="groups_members">Members</string>
-    <string name="groups_public">Public group</string>
-    <string name="groups_private">Private group</string>
-    <string name="groups_count_and_visibility">%1$s · %2$s</string>
     <string name="groups_empty_title">No groups yet</string>
-    <string name="groups_empty_body">Create a group or find one in Search.</string>
+    <string name="groups_empty_body">Create a group, or ask a friend to invite you to theirs.</string>
+    <string name="groups_invitations">Invitations</string>
+    <string name="groups_your_groups">Your groups</string>
+    <string name="groups_invited_by">Invited by @%1$s</string>
+    <string name="groups_invite_accept">Accept</string>
+    <string name="groups_invite_decline">Decline</string>
+    <string name="groups_joined">You joined “%1$s”</string>
     <string name="groups_field_name">Group name</string>
     <string name="groups_name_counter">%1$d / %2$d</string>
-    <string name="groups_public_explainer">Anyone can find and join it.</string>
-    <string name="groups_private_explainer">Only people you add can join.</string>
+    <string name="groups_invite_only_explainer">Groups are invite-only. Invite people from Search once it\'s created.</string>
     <string name="groups_create">Create</string>
     <string name="groups_created">Created “%1$s”</string>
     <string name="groups_error_name_required">Give your group a name.</string>
@@ -132,15 +134,16 @@
     <string name="event_missing">This event doesn\'t exist anymore.</string>
 
     <!-- Search -->
-    <string name="search_hint">Search groups and events</string>
-    <string name="search_filter_all">All</string>
-    <string name="search_filter_events">Events</string>
-    <string name="search_groups_to_discover">Groups to discover</string>
-    <string name="search_upcoming_events">Upcoming events</string>
-    <string name="search_empty_title">Find something to join</string>
-    <string name="search_empty_body">Public groups and their events will show up here.</string>
-    <string name="search_no_results_title">No results</string>
-    <string name="search_no_results_body">Try a different name or filter.</string>
+    <string name="search_hint">Search people by username</string>
+    <string name="search_empty_title">Find people</string>
+    <string name="search_empty_body">Search by username to invite someone to your groups.</string>
+    <string name="search_no_results_title">No one found</string>
+    <string name="search_no_results_body">Check the spelling of their username.</string>
+    <string name="search_invite">Invite</string>
+    <string name="search_invite_title">Invite @%1$s to…</string>
+    <string name="search_invite_no_groups">You\'re not in any groups yet. Create one on the Groups tab first.</string>
+    <string name="search_invite_already_member">Already a member</string>
+    <string name="search_invite_sent">Invited @%1$s to “%2$s”</string>
     <plurals name="groups_member_count">
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
