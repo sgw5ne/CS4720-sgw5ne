@@ -77,6 +77,7 @@ fun CalendarScreen(
     onShowMineChange: (Boolean) -> Unit,
     onShowSharedChange: (Boolean) -> Unit,
     onCategoriesClick: () -> Unit,
+    onAvailabilityClick: () -> Unit,
     onAddEventClick: () -> Unit,
     onEventClick: (Event) -> Unit,
     modifier: Modifier = Modifier
@@ -116,6 +117,9 @@ fun CalendarScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f).semantics { heading() }
                     )
+                    TextButton(onClick = onAvailabilityClick) {
+                        Text(stringResource(R.string.calendar_availability))
+                    }
                     TextButton(onClick = onCategoriesClick) {
                         Text(stringResource(R.string.calendar_categories))
                     }
@@ -370,6 +374,7 @@ private fun CalendarScreenPreview() {
                 onShowMineChange = {},
                 onShowSharedChange = {},
                 onCategoriesClick = {},
+                onAvailabilityClick = {},
                 onAddEventClick = {},
                 onEventClick = {}
             )

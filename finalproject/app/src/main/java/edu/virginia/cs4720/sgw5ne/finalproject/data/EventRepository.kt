@@ -243,6 +243,7 @@ class EventRepository(
                 colorIndex = if (hasCategory) doc.getLong("categoryColor")?.toInt() ?: 0 else null,
                 isShared = isShared,
                 ownerName = doc.getString("ownerName").orEmpty(),
+                sharedGroupIds = (doc.get("sharedGroupIds") as? List<*>)?.filterIsInstance<String>().orEmpty(),
             )
         }
 

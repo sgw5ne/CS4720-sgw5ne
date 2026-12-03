@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
                 val currentTab = TopLevelTab.fromRoute(backStackEntry?.destination?.route)
                 val badgeViewModel: NotificationBadgeViewModel = viewModel()
                 val notificationCount by badgeViewModel.count.collectAsState()
+                // Publishes your busy/free times to your groups while the app is open.
+                viewModel<AvailabilitySyncViewModel>()
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),

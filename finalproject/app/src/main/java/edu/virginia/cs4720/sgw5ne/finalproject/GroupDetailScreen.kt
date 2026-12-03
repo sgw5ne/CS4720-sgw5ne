@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -77,6 +79,7 @@ fun GroupDetailScreen(
     onBackClick: () -> Unit,
     onNewEventClick: () -> Unit,
     onEventClick: (Event) -> Unit,
+    onAvailabilityClick: () -> Unit,
     onInviteFriendsClick: () -> Unit,
     onInviteFriend: (UserSummary) -> Unit,
     onDismissInviteDialog: () -> Unit,
@@ -165,6 +168,7 @@ fun GroupDetailScreen(
                     uiState = uiState,
                     group = group,
                     onEventClick = onEventClick,
+                    onAvailabilityClick = onAvailabilityClick,
                     onInviteFriendsClick = onInviteFriendsClick
                 )
             }
@@ -333,6 +337,7 @@ private fun GroupContent(
     uiState: GroupDetailUiState,
     group: Group,
     onEventClick: (Event) -> Unit,
+    onAvailabilityClick: () -> Unit,
     onInviteFriendsClick: () -> Unit
 ) {
     var showPast by rememberSaveable { mutableStateOf(false) }
@@ -350,6 +355,16 @@ private fun GroupContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 44.dp) // lines up under the group name
             )
+        }
+
+        item(key = "availability") {
+            OutlinedButton(onClick = onAvailabilityClick, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.DateRange, contentDescription = null) // label says it
+                Text(
+                    text = stringResource(R.string.group_see_availability),
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
         }
 
         item(key = "events-header") {
@@ -483,6 +498,7 @@ private fun GroupDetailScreenPreview() {
                 onBackClick = {},
                 onNewEventClick = {},
                 onEventClick = {},
+                onAvailabilityClick = {},
                 onInviteFriendsClick = {},
                 onInviteFriend = {},
                 onDismissInviteDialog = {},

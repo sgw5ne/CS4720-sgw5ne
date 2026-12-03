@@ -79,6 +79,7 @@
     <!-- Calendar -->
     <string name="calendar_title">Calendar</string>
     <string name="calendar_categories">Categories</string>
+    <string name="calendar_availability">Availability</string>
     <string name="calendar_filter_mine">My events</string>
     <string name="calendar_filter_shared">Shared with me</string>
     <string name="calendar_previous_month">Previous month</string>
@@ -107,6 +108,53 @@
     <string name="categories_error_name_required">Give the category a name.</string>
     <string name="categories_error_name_too_long">Category names can be up to 30 characters.</string>
     <string name="categories_error_too_many_groups">A category can be shared with up to 10 groups.</string>
+
+    <!-- My availability -->
+    <string name="availability_title">My availability</string>
+    <string name="availability_explainer">Mark times your groups should plan around. They see only busy, flexible or available, never your notes or event details.</string>
+    <string name="availability_empty">Nothing marked yet. Your calendar events already count as busy; add a block to mark other times.</string>
+    <string name="availability_new">Block time</string>
+    <string name="availability_edit">Edit time</string>
+    <string name="availability_weekly">Every week</string>
+    <string name="availability_one_time">Coming up</string>
+    <string name="availability_every">Every %1$s, %2$s</string>
+    <string name="availability_on">%1$s, %2$s</string>
+    <string name="availability_starting">Starting</string>
+    <string name="availability_repeat_weekly">Repeat every week</string>
+    <string name="availability_note">Note (optional)</string>
+    <string name="availability_note_private">Only you see this.</string>
+    <string name="availability_delete">Delete</string>
+    <string name="availability_delete_body">Delete this time block?</string>
+    <string name="availability_error_note_too_long">Notes can be up to 40 characters.</string>
+    <string name="availability_level_busy">Busy</string>
+    <string name="availability_level_busy_body">Can\'t do anything then.</string>
+    <string name="availability_level_flexible">Flexible</string>
+    <string name="availability_level_flexible_body">Rather not, but could move things.</string>
+    <string name="availability_level_available">Available</string>
+    <string name="availability_level_available_body">Count me as free, even over calendar events.</string>
+
+    <!-- Group availability -->
+    <string name="group_availability_title">When\'s everyone free?</string>
+    <string name="group_availability_previous_day">Previous day</string>
+    <string name="group_availability_next_day">Next day</string>
+    <string name="group_availability_privacy">Blank means free. Events only show their names if they\'re shared with this group.</string>
+    <string name="group_availability_everyone">Everyone</string>
+    <string name="group_availability_everyone_hint">Greener = more people free</string>
+    <string name="group_availability_you">%1$s (you)</string>
+    <string name="group_availability_not_shared">Hasn\'t shared availability yet</string>
+    <string name="group_availability_updated">Updated %1$s</string>
+    <string name="group_availability_show_times">Show times</string>
+    <string name="group_availability_free_all_day">Free all day.</string>
+    <string name="group_availability_edit_mine">Edit my availability</string>
+
+    <!-- Suggested times (add event) -->
+    <string name="suggest_title">Suggested times</string>
+    <string name="suggest_see_all">See everyone</string>
+    <string name="suggest_scope_week">For %1$d minutes in the next week, when most of the group is free.</string>
+    <string name="suggest_scope_day">For %1$d minutes on %2$s, when most of the group is free.</string>
+    <string name="suggest_no_schedules">No one in this group has shared availability yet. It shares automatically when members open the app.</string>
+    <string name="suggest_none">No times found when anyone is free. Try another day or a shorter event.</string>
+    <string name="suggest_free_count">%1$d of %2$d free</string>
     <string name="color_blue">Blue</string>
     <string name="color_green">Green</string>
     <string name="color_red">Red</string>
@@ -160,6 +208,7 @@
     <string name="group_events">Events</string>
     <string name="group_events_upcoming">Upcoming</string>
     <string name="group_events_past">Past</string>
+    <string name="group_see_availability">See when everyone\'s free</string>
     <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos and videos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>
@@ -260,6 +309,14 @@
     <plurals name="event_going_count">
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="suggest_flexible_count">
+        <item quantity="one">%d flexible</item>
+        <item quantity="other">%d flexible</item>
+    </plurals>
+    <plurals name="suggest_missing">
+        <item quantity="one">%d member hasn\'t shared availability, so they aren\'t counted.</item>
+        <item quantity="other">%d members haven\'t shared availability, so they aren\'t counted.</item>
     </plurals>
     <plurals name="profile_friend_count">
         <item quantity="one">%d friend</item>

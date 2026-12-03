@@ -35,10 +35,13 @@ object Routes {
     const val FRIENDS = "friends"
     const val CALENDAR = "calendar"
     const val CATEGORIES = "categories"
+    const val AVAILABILITY = "availability"
+    const val GROUP_AVAILABILITY = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}/availability"
     const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
 
     fun group(groupId: String) = "group/$groupId"
     fun event(eventId: String) = "event/$eventId"
+    fun groupAvailability(groupId: String) = "group/$groupId/availability"
     /** [groupId] preselects that group in the form; null = personal event. */
     fun addEvent(groupId: String? = null) =
         if (groupId == null) "add_event" else "add_event?${AddEventViewModel.ARG_GROUP_ID}=$groupId"
@@ -120,6 +123,31 @@ fun AppNavHost(
             )
         }
 
+        composable(Routes.AVAILABILITY) {
+            val viewModel: AvailabilityViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            AvailabilityScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onNewBlockClick = viewModel::newBlock,
+                onBlockClick = viewModel::edit,
+                onSave = viewModel::save,
+                onDelete = viewModel::delete,
+                onDismissEditor = viewModel::dismissEditor
+            )
+        }
+
+        composable(Routes.GROUP_AVAILABILITY) {
+            val viewModel: GroupAvailabilityViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            GroupAvailabilityScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onShowDate = viewModel::showDate,
+                onEditMineClick = { navController.navigate(Routes.AVAILABILITY) }
+            )
+        }
+
         composable(Routes.NOTIFICATIONS) {
             val viewModel: NotificationsViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
@@ -176,6 +204,7 @@ fun AppNavHost(
                 onShowMineChange = viewModel::setShowMine,
                 onShowSharedChange = viewModel::setShowShared,
                 onCategoriesClick = { navController.navigate(Routes.CATEGORIES) },
+                onAvailabilityClick = { navController.navigate(Routes.AVAILABILITY) },
                 onAddEventClick = { navController.navigate(Routes.addEvent()) },
                 onEventClick = { navController.navigate(Routes.event(it.id)) }
             )
@@ -214,7 +243,9 @@ fun AppNavHost(
             AddEventScreen(
                 uiState = uiState,
                 onSaveClick = viewModel::save,
-                onCancelClick = { navController.popBackStack() }
+                onCancelClick = { navController.popBackStack() },
+                onGroupChange = viewModel::watchGroup,
+                onSeeAvailabilityClick = { navController.navigate(Routes.groupAvailability(it)) }
             )
         }
 
@@ -262,6 +293,7 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onNewEventClick = { navController.navigate(Routes.addEvent(viewModel.groupId)) },
                 onEventClick = { navController.navigate(Routes.event(it.id)) },
+                onAvailabilityClick = { navController.navigate(Routes.groupAvailability(viewModel.groupId)) },
                 onInviteFriendsClick = viewModel::openInviteDialog,
                 onInviteFriend = viewModel::inviteFriend,
                 onDismissInviteDialog = viewModel::dismissInviteDialog,

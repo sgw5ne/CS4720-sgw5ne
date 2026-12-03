@@ -37,6 +37,22 @@ service cloud.firestore {
 
       // Calendar categories: only you see and edit your own. Their sharing settings are
       // copied onto your events (see events) and into groups/{id}/sharedEvents.
+      // ---------- users/{uid}/blocks/{blockId} ----------
+      // Times you marked busy / flexible / available. Private: groups only see the published
+      // schedule (groups/{groupId}/availability below), never these or their notes.
+      match /blocks/{blockId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['startAt', 'endAt', 'level', 'repeatWeekly', 'note'])
+          && request.resource.data.startAt is timestamp
+          && request.resource.data.endAt is timestamp
+          && request.resource.data.endAt > request.resource.data.startAt
+          && request.resource.data.level in ['busy', 'flexible', 'available']
+          && request.resource.data.repeatWeekly is bool
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 40;
+      }
+
       match /categories/{categoryId} {
         allow read, delete: if isUser(uid);
         allow create, update: if isUser(uid)
@@ -161,6 +177,25 @@ service cloud.firestore {
       // read = group members. write = the event's owner, while a member, and only for an
       // event of theirs that lists this group in sharedGroupIds (getAfter: the event may
       // be written in the same batch).
+      // ---------- groups/{groupId}/availability/{userId} ----------
+      // Each member's busy/free times, worked out on their phone from their calendar and blocks.
+      // Only levels and the titles of events this group can already see; no other details.
+      //   read = group members. write = that member, while in the group. delete = that member.
+      match /availability/{userId} {
+        allow read: if signedIn() && isGroupMember(groupId);
+        allow create, update: if signedIn()
+          && request.auth.uid == userId
+          && isGroupMember(groupId)
+          && request.resource.data.keys().hasOnly(['from', 'to', 'blocks', 'updatedAt'])
+          && request.resource.data.from is int
+          && request.resource.data.to is int
+          && request.resource.data.to > request.resource.data.from
+          && request.resource.data.blocks is list
+          && request.resource.data.blocks.size() <= 1000
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == userId;
+      }
+
       match /sharedEvents/{eventId} {
         allow read: if signedIn() && request.auth.uid in groupData(groupId).memberIds;
 

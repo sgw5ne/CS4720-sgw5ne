@@ -39,4 +39,6 @@ data class Event(
     val isShared: Boolean = false,
     /** For shared events: whose calendar it's from. */
     val ownerName: String = "",
+    /** Personal events: groups its category shares it with. */
+    val sharedGroupIds: List<String> = emptyList(),
 )

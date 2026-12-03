@@ -4,11 +4,14 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import edu.virginia.cs4720.sgw5ne.finalproject.data.AvailabilityRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Category
 import edu.virginia.cs4720.sgw5ne.finalproject.data.CategoryRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.MemberAvailability
+import kotlinx.coroutines.Job
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +37,10 @@ data class AddEventUiState(
     @StringRes val errorRes: Int? = null,
     /** Set once the event is saved; the screen goes back when it sees this. */
     val isSaved: Boolean = false,
+    /** For the chosen group: published schedules of its current members, for suggested times. */
+    val schedules: List<MemberAvailability> = emptyList(),
+    /** How many members the chosen group has. */
+    val groupMemberCount: Int = 0,
 )
 
 /** Add event. An optional group id comes from the route ("add_event?groupId=..."). */
@@ -53,13 +60,50 @@ class AddEventViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
             groupRepository.observeMyGroups()
                 // If groups can't load, the form still works for personal events.
                 .catch { }
-                .collect { groups -> _uiState.update { it.copy(groups = groups) } }
+                .collect { groups ->
+                    _uiState.update { it.copy(groups = groups) }
+                    refreshSchedules()
+                }
         }
         viewModelScope.launch {
             categoryRepository.observeCategories()
                 // Without categories, personal events are just uncategorized.
                 .catch { }
                 .collect { categories -> _uiState.update { it.copy(categories = categories) } }
+        }
+    }
+
+    private var scheduleJob: Job? = null
+    private var watchedGroupId: String? = null
+    private var watchedSchedules: List<MemberAvailability> = emptyList()
+
+    /** Follows the chosen group's schedules so the form can suggest times (null = none). */
+    fun watchGroup(groupId: String?) {
+        if (groupId == watchedGroupId) return
+        watchedGroupId = groupId
+        scheduleJob?.cancel()
+        watchedSchedules = emptyList()
+        refreshSchedules()
+        if (groupId == null) return
+        scheduleJob = viewModelScope.launch {
+            AvailabilityRepository().observeGroupSchedules(groupId)
+                // Suggestions are a convenience; without them the form still works.
+                .catch { emit(emptyList()) }
+                .collect { schedules ->
+                    watchedSchedules = schedules
+                    refreshSchedules()
+                }
+        }
+    }
+
+    /** Only current members count (someone who left may still have an old schedule there). */
+    private fun refreshSchedules() {
+        val memberIds = _uiState.value.groups.firstOrNull { it.id == watchedGroupId }?.memberIds.orEmpty()
+        _uiState.update { state ->
+            state.copy(
+                schedules = watchedSchedules.filter { it.uid in memberIds },
+                groupMemberCount = memberIds.size
+            )
         }
     }
 

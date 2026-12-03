@@ -37,6 +37,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +78,9 @@ fun AddEventScreen(
         dateUtcMillis: Long?, startMinute: Int?, endMinute: Int?
     ) -> Unit,
     onCancelClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGroupChange: (String?) -> Unit = {},
+    onSeeAvailabilityClick: (groupId: String) -> Unit = {},
 ) {
     // All saveable, so a half-filled form (and an open picker) survives rotation.
     var title by rememberSaveable { mutableStateOf("") }
@@ -93,6 +96,9 @@ fun AddEventScreen(
     var endMinute by rememberSaveable { mutableStateOf<Int?>(null) }
     var openPicker by rememberSaveable { mutableStateOf(Picker.NONE) }
     val enabled = !uiState.isSaving
+
+    // Suggested times follow the chosen group.
+    LaunchedEffect(groupId) { onGroupChange(groupId) }
 
     val timeFormat = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     fun formatMinute(minute: Int?) = minute?.let { LocalTime.of(it / 60, it % 60).format(timeFormat) }.orEmpty()
@@ -166,6 +172,23 @@ fun AddEventScreen(
                         )
                     }
                 }
+            }
+
+            // Group events: times when most of the group is free, from everyone's published schedules.
+            groupId?.let { id ->
+                SuggestedTimes(
+                    uiState = uiState,
+                    dateUtcMillis = dateUtcMillis,
+                    startMinute = startMinute,
+                    endMinute = endMinute,
+                    enabled = enabled,
+                    onPick = { date, start, end ->
+                        dateUtcMillis = date
+                        startMinute = start
+                        endMinute = end
+                    },
+                    onSeeAvailabilityClick = { onSeeAvailabilityClick(id) }
+                )
             }
 
             // Personal events can go in one of your calendar categories, which decides who sees them.
@@ -293,7 +316,7 @@ private enum class Picker { NONE, DATE, START, END }
  * the tap so the keyboard never opens; TalkBack hears it as a button named by the label.
  */
 @Composable
-private fun PickerField(
+internal fun PickerField(
     label: String,
     value: String,
     enabled: Boolean,
@@ -321,7 +344,7 @@ private fun PickerField(
 }
 
 @Composable
-private fun EventDatePickerDialog(
+internal fun EventDatePickerDialog(
     initialUtcMillis: Long?,
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit
@@ -356,7 +379,7 @@ private fun EventDatePickerDialog(
 // TimePicker is still marked experimental in Material 3.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EventTimePickerDialog(
+internal fun EventTimePickerDialog(
     title: String,
     initialMinute: Int?,
     onConfirm: (Int) -> Unit,
