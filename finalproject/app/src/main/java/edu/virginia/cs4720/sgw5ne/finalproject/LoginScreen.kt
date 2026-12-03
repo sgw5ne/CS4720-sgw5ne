@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -35,20 +36,22 @@ import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
- * Log In: email/username + password, a primary Log In button, then the secondary
- * links (Forgot password?, Sign up) and Back. Nothing is wired to Firebase yet.
+ * Log In: email + password, a primary Log In button, then the secondary
+ * links (Forgot password?, Sign up) and Back. Firebase work happens in [LoginViewModel].
  */
 @Composable
 fun LoginScreen(
-    onLogInClick: (emailOrUsername: String, password: String) -> Unit,
-    onForgotPasswordClick: () -> Unit,
+    uiState: AuthUiState,
+    onLogInClick: (email: String, password: String) -> Unit,
+    onForgotPasswordClick: (email: String) -> Unit,
     onSignUpClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // rememberSaveable so typed text survives rotation / process interruption.
-    var emailOrUsername by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    val enabled = !uiState.isLoading
 
     Column(
         modifier = modifier
@@ -69,10 +72,11 @@ fun LoginScreen(
             // Labels live inside the fields (Material pattern) instead of separate Text above,
             // so TalkBack reads each field's purpose.
             OutlinedTextField(
-                value = emailOrUsername,
-                onValueChange = { emailOrUsername = it },
-                label = { Text(stringResource(R.string.field_email_or_username)) },
+                value = email,
+                onValueChange = { email = it },
+                label = { Text(stringResource(R.string.field_email)) },
                 singleLine = true,
+                enabled = enabled,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -87,29 +91,36 @@ fun LoginScreen(
                 onValueChange = { password = it },
                 label = { Text(stringResource(R.string.field_password)) },
                 singleLine = true,
+                enabled = enabled,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
                 ),
+                // Pressing Done on the keyboard logs in, same as the button.
+                keyboardActions = KeyboardActions(onDone = { onLogInClick(email, password) }),
                 modifier = Modifier.fillMaxWidth()
             )
 
             // "Forgot password?" sits right under the field it relates to.
             TextButton(
-                onClick = onForgotPasswordClick,
+                onClick = { onForgotPasswordClick(email) },
+                enabled = enabled,
                 modifier = Modifier.align(Alignment.End)
             ) {
                 Text(stringResource(R.string.login_forgot_password))
             }
 
-            Spacer(Modifier.height(16.dp))
+            AuthFeedback(state = uiState, modifier = Modifier.padding(bottom = 8.dp))
+
+            Spacer(Modifier.height(8.dp))
 
             Button(
-                onClick = { onLogInClick(emailOrUsername, password) },
+                onClick = { onLogInClick(email, password) },
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text(stringResource(R.string.action_log_in))
+                LoadingButtonContent(uiState.isLoading, stringResource(R.string.action_log_in))
             }
 
             Spacer(Modifier.height(8.dp))
@@ -124,14 +135,14 @@ fun LoginScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = onSignUpClick) {
+                TextButton(onClick = onSignUpClick, enabled = enabled) {
                     Text(stringResource(R.string.action_sign_up))
                 }
             }
 
             Spacer(Modifier.height(32.dp))
 
-            TextButton(onClick = onBackClick) {
+            TextButton(onClick = onBackClick, enabled = enabled) {
                 Text(stringResource(R.string.action_back))
             }
         }
@@ -144,6 +155,7 @@ private fun LoginScreenPreview() {
     FinalprojectTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
             LoginScreen(
+                uiState = AuthUiState(errorRes = R.string.error_wrong_credentials),
                 onLogInClick = { _, _ -> },
                 onForgotPasswordClick = {},
                 onSignUpClick = {},
@@ -155,10 +167,11 @@ private fun LoginScreenPreview() {
 
 @Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun LoginScreenDarkPreview() {
+private fun LoginScreenLoadingDarkPreview() {
     FinalprojectTheme(darkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.background) {
             LoginScreen(
+                uiState = AuthUiState(isLoading = true),
                 onLogInClick = { _, _ -> },
                 onForgotPasswordClick = {},
                 onSignUpClick = {},

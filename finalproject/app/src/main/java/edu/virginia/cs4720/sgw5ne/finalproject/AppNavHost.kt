@@ -1,10 +1,18 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import edu.virginia.cs4720.sgw5ne.finalproject.data.AuthRepository
 
 /** Route names for every screen in the app. */
 object Routes {
@@ -19,10 +27,22 @@ object Routes {
     const val GROUPS = "groups"
     const val SEARCH = "search"
     const val PROFILE = "profile"
+
+    // Detail screens and forms (no bottom bar). Patterns hold {arguments}.
+    const val GROUP = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}"
+    const val EVENT = "event/{${EventDetailsViewModel.ARG_EVENT_ID}}"
+    const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
+
+    fun group(groupId: String) = "group/$groupId"
+    fun event(eventId: String) = "event/$eventId"
+    /** [groupId] preselects that group in the form; null = personal event. */
+    fun addEvent(groupId: String? = null) =
+        if (groupId == null) "add_event" else "add_event?${AddEventViewModel.ARG_GROUP_ID}=$groupId"
 }
 
 /**
- * The app's navigation graph. Starts at the Log In Menu (a project requirement).
+ * The app's navigation graph. Starts at the Log In Menu (a project requirement),
+ * or straight at Home if Firebase still has a signed-in user from last time.
  * NavController keeps its back stack across rotation and process death on its own.
  */
 @Composable
@@ -30,9 +50,14 @@ fun AppNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier
 ) {
+    val authRepository = remember { AuthRepository() }
+    val startDestination = remember {
+        if (authRepository.currentUser != null) Routes.HOME else Routes.LOGIN_MENU
+    }
+
     NavHost(
         navController = navController,
-        startDestination = Routes.LOGIN_MENU,
+        startDestination = startDestination,
         modifier = modifier
     ) {
         composable(Routes.LOGIN_MENU) {
@@ -43,11 +68,16 @@ fun AppNavHost(
         }
 
         composable(Routes.LOGIN) {
+            val viewModel: LoginViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            // Leave for Home only once Firebase confirms the sign-in.
+            LaunchedEffect(uiState.isSignedIn) {
+                if (uiState.isSignedIn) navController.goToHomeClearingAuth()
+            }
             LoginScreen(
-                // TEMPORARY: goes straight to Home so the screens can be viewed on a device.
-                // Replace with Firebase Auth sign-in, navigating only on success.
-                onLogInClick = { _, _ -> navController.goToHomeClearingAuth() },
-                onForgotPasswordClick = { /* TODO: password reset */ },
+                uiState = uiState,
+                onLogInClick = viewModel::logIn,
+                onForgotPasswordClick = viewModel::sendPasswordReset,
                 // Swap Log In for Sign Up instead of stacking them, so Back
                 // always returns to the Log In Menu rather than bouncing between the two.
                 onSignUpClick = {
@@ -60,8 +90,14 @@ fun AppNavHost(
         }
 
         composable(Routes.SIGN_UP) {
+            val viewModel: SignUpViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isSignedIn) {
+                if (uiState.isSignedIn) navController.goToHomeClearingAuth()
+            }
             SignUpScreen(
-                onSignUpClick = { _, _, _, _ -> /* TODO: Firebase Auth, then goToHomeClearingAuth() */ },
+                uiState = uiState,
+                onSignUpClick = viewModel::signUp,
                 onLogInClick = {
                     navController.navigate(Routes.LOGIN) {
                         popUpTo(Routes.SIGN_UP) { inclusive = true }
@@ -72,20 +108,53 @@ fun AppNavHost(
         }
 
         composable(Routes.HOME) {
+            val viewModel: HomeViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
             HomeScreen(
-                events = emptyList(), // TODO: load from Firestore
-                pendingApprovalCount = 0, // TODO: load from Firestore
-                onEventClick = { /* TODO: navigate to Event Details */ },
+                uiState = uiState,
+                pendingApprovalCount = 0, // No approval flow yet: events are joined directly.
+                onEventClick = { navController.navigate(Routes.event(it.id)) },
                 onPendingApprovalsClick = { navController.navigateToTab(TopLevelTab.PROFILE) }
             )
         }
 
         composable(Routes.PROFILE) {
+            val viewModel: ProfileViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
             ProfileScreen(
-                username = null, // TODO: current user's username from Firestore users/{uid}
-                events = emptyList(), // TODO: current user's events from Firestore
-                onSettingsClick = { /* TODO: settings */ },
-                onEventClick = { /* TODO: navigate to Event Details */ }
+                uiState = uiState,
+                onAddEventClick = { navController.navigate(Routes.addEvent()) },
+                onLogOutClick = {
+                    viewModel.logOut()
+                    // Clear the whole back stack so Back can't return to signed-in screens.
+                    navController.navigate(Routes.LOGIN_MENU) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                },
+                onEventClick = { navController.navigate(Routes.event(it.id)) }
+            )
+        }
+
+        composable(
+            Routes.ADD_EVENT,
+            arguments = listOf(
+                navArgument(AddEventViewModel.ARG_GROUP_ID) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) {
+            val viewModel: AddEventViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            // Back to where we came from once saved; that screen's live listener already shows it.
+            LaunchedEffect(uiState.isSaved) {
+                if (uiState.isSaved) navController.popBackStack()
+            }
+            AddEventScreen(
+                uiState = uiState,
+                onSaveClick = viewModel::save,
+                onCancelClick = { navController.popBackStack() }
             )
         }
 
@@ -97,11 +166,17 @@ fun AppNavHost(
         }
 
         composable(Routes.GROUPS) {
+            val viewModel: GroupsViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
             GroupsScreen(
-                groups = emptyList(), // TODO: load the user's groups from Firestore
-                onGroupClick = { /* TODO: open group */ },
-                onMembersClick = { /* TODO: show member list */ },
-                onNewGroupClick = { /* TODO: create group */ }
+                uiState = uiState,
+                onGroupClick = { navController.navigate(Routes.group(it.id)) },
+                // The group page lists members, so both open it.
+                onMembersClick = { navController.navigate(Routes.group(it.id)) },
+                onNewGroupClick = viewModel::openCreateDialog,
+                onCreateGroup = viewModel::createGroup,
+                onDismissCreateDialog = viewModel::dismissCreateDialog,
+                onCreatedMessageShown = viewModel::onCreatedMessageShown
             )
         }
 
@@ -111,7 +186,33 @@ fun AppNavHost(
                 events = emptyList(), // TODO: upcoming events matching the query, from Firestore
                 onQueryChange = { /* TODO: pass to a ViewModel that queries Firestore */ },
                 onGroupClick = { /* TODO: open group / join */ },
-                onEventClick = { /* TODO: navigate to Event Details */ }
+                onEventClick = { navController.navigate(Routes.event(it.id)) }
+            )
+        }
+
+        composable(Routes.GROUP) {
+            val viewModel: GroupDetailViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            GroupDetailScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onNewEventClick = { navController.navigate(Routes.addEvent(viewModel.groupId)) },
+                onEventClick = { navController.navigate(Routes.event(it.id)) }
+            )
+        }
+
+        composable(Routes.EVENT) {
+            val viewModel: EventDetailsViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isDeleted) {
+                if (uiState.isDeleted) navController.popBackStack()
+            }
+            EventDetailsScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onJoinClick = viewModel::join,
+                onLeaveClick = viewModel::leave,
+                onDeleteClick = viewModel::delete
             )
         }
     }
@@ -120,7 +221,7 @@ fun AppNavHost(
 /** After logging in, Home becomes the root so Back exits the app instead of returning to login. */
 private fun NavHostController.goToHomeClearingAuth() {
     navigate(Routes.HOME) {
-        popUpTo(Routes.LOGIN_MENU) { inclusive = true }
+        popUpTo(graph.id) { inclusive = true }
     }
 }
 

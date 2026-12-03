@@ -39,21 +39,25 @@ import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
  */
 @Composable
 fun HomeScreen(
-    events: List<Event>,
+    uiState: HomeUiState,
     pendingApprovalCount: Int,
     onEventClick: (Event) -> Unit,
     onPendingApprovalsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val events = uiState.events
     Scaffold(
         modifier = modifier,
         // Wireframe places the pending-approvals shortcut bottom-left, just above the nav bar.
+        // Only shown when there's something pending.
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Start,
         floatingActionButton = {
-            PendingApprovalsButton(
-                count = pendingApprovalCount,
-                onClick = onPendingApprovalsClick
-            )
+            if (pendingApprovalCount > 0) {
+                PendingApprovalsButton(
+                    count = pendingApprovalCount,
+                    onClick = onPendingApprovalsClick
+                )
+            }
         },
         // The outer app Scaffold already handles system bar insets.
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0)
@@ -66,10 +70,22 @@ fun HomeScreen(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp)
             )
 
-            if (events.isEmpty()) {
-                EmptyEvents(modifier = Modifier.fillMaxSize())
-            } else {
-                LazyColumn(
+            when {
+                uiState.isLoading -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    androidx.compose.material3.CircularProgressIndicator()
+                }
+                uiState.errorRes != null -> Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize().padding(32.dp)
+                ) {
+                    Text(
+                        text = stringResource(uiState.errorRes),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                events.isEmpty() -> EmptyEvents(modifier = Modifier.fillMaxSize())
+                else -> LazyColumn(
                     // Extra bottom padding so the last card can scroll clear of the FAB.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -110,8 +126,11 @@ fun EventCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
+                // "Fun Group 1 @ Newcomb Hall", "Personal", or just the group if there's no location.
+                val who = if (event.isPersonal) stringResource(R.string.event_personal) else event.groupName
                 Text(
-                    text = stringResource(R.string.home_event_group_at_location, event.groupName, event.location),
+                    text = if (event.location.isBlank()) who
+                    else stringResource(R.string.home_event_group_at_location, who, event.location),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -205,7 +224,7 @@ private fun HomeScreenPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.HOME, onTabSelected = {}) }
         ) { padding ->
             HomeScreen(
-                events = previewEvents,
+                uiState = HomeUiState(events = previewEvents, isLoading = false),
                 pendingApprovalCount = 2,
                 onEventClick = {},
                 onPendingApprovalsClick = {},
@@ -223,7 +242,7 @@ private fun HomeScreenEmptyDarkPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.HOME, onTabSelected = {}) }
         ) { padding ->
             HomeScreen(
-                events = emptyList(),
+                uiState = HomeUiState(isLoading = false),
                 pendingApprovalCount = 0,
                 onEventClick = {},
                 onPendingApprovalsClick = {},

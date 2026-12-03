@@ -1,5 +1,9 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -24,6 +30,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -43,64 +53,106 @@ import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
  */
 @Composable
 fun ProfileScreen(
-    username: String?,
-    events: List<Event>,
-    onSettingsClick: () -> Unit,
+    uiState: ProfileUiState,
+    onAddEventClick: () -> Unit,
+    onLogOutClick: () -> Unit,
     onEventClick: (Event) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Keep the order events arrive in (Firestore query will sort by start time).
-    val eventsByDate = events.groupBy { it.date }
+    val username = uiState.username
+    // Events arrive sorted by start time, so grouping keeps days (and events in them) in order.
+    val eventsByDate = uiState.events.groupBy { it.date }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Header row: username on the left, settings on the right (as in the wireframe).
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)
-        ) {
-            Text(
-                text = if (username.isNullOrBlank()) {
-                    stringResource(R.string.tab_profile)
-                } else {
-                    stringResource(R.string.profile_handle, username)
-                },
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() }
+    Scaffold(
+        modifier = modifier,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onAddEventClick,
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
+                text = { Text(stringResource(R.string.profile_add_event)) },
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary
             )
-            // IconButtons are 48dp touch targets by default; icon-only, so it needs a description.
-            FilledTonalIconButton(onClick = onSettingsClick) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = stringResource(R.string.profile_settings)
-                )
-            }
-        }
-
-        Text(
-            text = stringResource(R.string.profile_my_schedule),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() }
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        if (events.isEmpty()) {
-            EmptySchedule(modifier = Modifier.fillMaxSize())
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize()
+        },
+        // The outer app Scaffold already handles system bar insets.
+        contentWindowInsets = WindowInsets(0)
+    ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            // Header row: username on the left, settings on the right (as in the wireframe).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)
             ) {
-                eventsByDate.forEach { (date, dayEvents) ->
-                    item(key = "date-$date") {
-                        DaySection(date = date, events = dayEvents, onEventClick = onEventClick)
+                Text(
+                    text = if (username.isNullOrBlank()) {
+                        stringResource(R.string.tab_profile)
+                    } else {
+                        stringResource(R.string.profile_handle, username)
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                // IconButtons are 48dp touch targets by default; icon-only, so it needs a description.
+                // Opens a small menu; account actions live here until a full Settings screen exists.
+                var menuOpen by rememberSaveable { mutableStateOf(false) }
+                Box {
+                    FilledTonalIconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.profile_settings)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.profile_log_out)) },
+                            onClick = {
+                                menuOpen = false
+                                onLogOutClick()
+                            }
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.profile_my_schedule),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() }
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            when {
+                uiState.isLoading -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    CircularProgressIndicator()
+                }
+                uiState.loadErrorRes != null -> Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize().padding(32.dp)
+                ) {
+                    Text(
+                        text = stringResource(uiState.loadErrorRes),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                uiState.events.isEmpty() -> EmptySchedule(modifier = Modifier.fillMaxSize())
+                else -> LazyColumn(
+                    // Extra bottom padding so the last card can scroll clear of the FAB.
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    eventsByDate.forEach { (date, dayEvents) ->
+                        item(key = "date-$date") {
+                            DaySection(date = date, events = dayEvents, onEventClick = onEventClick)
+                        }
                     }
                 }
             }
@@ -175,11 +227,20 @@ private fun ScheduleEventCard(event: Event, onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (event.visibility.isNotBlank()) {
+                // e.g. "Personal · Clark Hall" or "Public"
+                val details = listOfNotNull(
+                    if (event.isPersonal) stringResource(R.string.event_personal)
+                    else event.visibility.ifBlank { null },
+                    event.location.ifBlank { null },
+                ).joinToString(" · ")
+                if (details.isNotEmpty()) {
                     Text(
-                        text = event.visibility,
+                        text = details,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 if (event.isPendingApproval) {
@@ -221,7 +282,8 @@ private fun EmptySchedule(modifier: Modifier = Modifier) {
 
 // Sample data is for previews only; the real app will load events from Firestore.
 private val previewSchedule = listOf(
-    Event("1", "Mobile Apps", "Mobile Apps", "Campus Library, Room 2", "Tuesday Oct. 26", "15:30", "16:45", "Public"),
+    Event("1", "Dentist", "", "Elm St. Dental", "Tuesday, Oct 26", "9:00 AM", "10:00 AM", isPersonal = true),
+    Event("4", "Mobile Apps", "Mobile Apps", "Campus Library, Room 2", "Tuesday, Oct 26", "3:30 PM", "4:45 PM", "Public"),
     Event("2", "Board game night", "Fun Group 1", "Newcomb Hall", "Tuesday Oct. 26", "19:00", "21:00", "Private", isPendingApproval = true),
     Event("3", "Morning run", "Fun Group 1", "Rotunda steps", "Thursday Oct. 28", "07:00", "08:00", "Public"),
 )
@@ -234,9 +296,9 @@ private fun ProfileScreenPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.PROFILE, onTabSelected = {}) }
         ) { padding ->
             ProfileScreen(
-                username = "lcgwilliam",
-                events = previewSchedule,
-                onSettingsClick = {},
+                uiState = ProfileUiState(username = "lcgwilliam", events = previewSchedule, isLoading = false),
+                onAddEventClick = {},
+                onLogOutClick = {},
                 onEventClick = {},
                 modifier = Modifier.padding(padding)
             )
@@ -252,9 +314,9 @@ private fun ProfileScreenEmptyDarkPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.PROFILE, onTabSelected = {}) }
         ) { padding ->
             ProfileScreen(
-                username = null,
-                events = emptyList(),
-                onSettingsClick = {},
+                uiState = ProfileUiState(isLoading = false),
+                onAddEventClick = {},
+                onLogOutClick = {},
                 onEventClick = {},
                 modifier = Modifier.padding(padding)
             )

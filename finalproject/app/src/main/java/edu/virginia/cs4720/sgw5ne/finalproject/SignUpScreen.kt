@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -40,6 +41,7 @@ import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
  */
 @Composable
 fun SignUpScreen(
+    uiState: AuthUiState,
     onSignUpClick: (username: String, email: String, password: String, confirmPassword: String) -> Unit,
     onLogInClick: () -> Unit,
     onBackClick: () -> Unit,
@@ -50,6 +52,7 @@ fun SignUpScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
+    val enabled = !uiState.isLoading
 
     Column(
         modifier = modifier
@@ -74,6 +77,7 @@ fun SignUpScreen(
                 onValueChange = { username = it },
                 label = { Text(stringResource(R.string.field_username)) },
                 singleLine = true,
+                enabled = enabled,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -83,6 +87,7 @@ fun SignUpScreen(
                 onValueChange = { email = it },
                 label = { Text(stringResource(R.string.field_email)) },
                 singleLine = true,
+                enabled = enabled,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -95,6 +100,7 @@ fun SignUpScreen(
                 onValueChange = { password = it },
                 label = { Text(stringResource(R.string.field_password)) },
                 singleLine = true,
+                enabled = enabled,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -108,26 +114,31 @@ fun SignUpScreen(
                 onValueChange = { confirmPassword = it },
                 label = { Text(stringResource(R.string.field_confirm_password)) },
                 singleLine = true,
+                enabled = enabled,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
                 ),
+                keyboardActions = KeyboardActions(
+                    onDone = { onSignUpClick(username, email, password, confirmPassword) }
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(8.dp))
+            AuthFeedback(state = uiState)
 
             // Coral (secondary) button: signing up is the "join" moment in this theme.
             Button(
                 onClick = { onSignUpClick(username, email, password, confirmPassword) },
+                enabled = enabled,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text(stringResource(R.string.action_sign_up))
+                LoadingButtonContent(uiState.isLoading, stringResource(R.string.action_sign_up))
             }
 
             Row(
@@ -140,14 +151,14 @@ fun SignUpScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = onLogInClick) {
+                TextButton(onClick = onLogInClick, enabled = enabled) {
                     Text(stringResource(R.string.action_log_in))
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            TextButton(onClick = onBackClick) {
+            TextButton(onClick = onBackClick, enabled = enabled) {
                 Text(stringResource(R.string.action_back))
             }
         }
@@ -160,6 +171,7 @@ private fun SignUpScreenPreview() {
     FinalprojectTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
             SignUpScreen(
+                uiState = AuthUiState(),
                 onSignUpClick = { _, _, _, _ -> },
                 onLogInClick = {},
                 onBackClick = {}
@@ -174,6 +186,7 @@ private fun SignUpScreenDarkPreview() {
     FinalprojectTheme(darkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.background) {
             SignUpScreen(
+                uiState = AuthUiState(),
                 onSignUpClick = { _, _, _, _ -> },
                 onLogInClick = {},
                 onBackClick = {}
