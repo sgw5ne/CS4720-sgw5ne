@@ -385,6 +385,7 @@
     <string name="camera_use_photo">Use photo</string>
     <string name="camera_review_photo">The photo you just took</string>
     <string name="camera_failed">Couldn\'t save that. Try again.</string>
+    <string name="camera_unavailable">No camera is available on this device.</string>
     <string name="camera_permission_needed">To take photos here, allow camera access.</string>
     <string name="camera_allow">Allow camera</string>
     <string name="event_media_empty">Nothing shared yet. Add photos for everyone in the group to see.</string>

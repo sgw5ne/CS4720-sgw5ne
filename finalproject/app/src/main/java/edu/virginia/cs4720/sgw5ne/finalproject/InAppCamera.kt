@@ -90,12 +90,13 @@ object MediaCapture {
 /**
  * A full-screen camera inside the app (CameraX): a live preview, a shutter, and front/back
  * switching. After a shot you review it and choose Retake or Use; [onCaptured] then gets the
- * file. Asks for camera permission first.
+ * file. Asks for camera permission first. [startWithFront] opens on the front (selfie) camera.
  */
 @Composable
 fun InAppCamera(
     onCaptured: (Uri) -> Unit,
     onDismiss: () -> Unit,
+    startWithFront: Boolean = false,
 ) {
     val context = LocalContext.current
     var hasCamera by remember { mutableStateOf(MediaCapture.canUseCamera(context)) }
@@ -137,6 +138,7 @@ fun InAppCamera(
                     onClose = onDismiss
                 )
                 else -> CameraViewfinder(
+                    startWithFront = startWithFront,
                     onCaptured = { file -> capturedPath = file.absolutePath },
                     onClose = onDismiss
                 )
@@ -168,12 +170,13 @@ private fun PermissionNeeded(onAsk: () -> Unit, onClose: () -> Unit) {
 
 @Composable
 private fun CameraViewfinder(
+    startWithFront: Boolean,
     onCaptured: (File) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var useFront by rememberSaveable { mutableStateOf(false) }
+    var useFront by rememberSaveable { mutableStateOf(startWithFront) }
     var isTakingPhoto by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
 
@@ -184,14 +187,38 @@ private fun CameraViewfinder(
         controller.bindToLifecycle(lifecycleOwner)
         onDispose { controller.unbind() }
     }
-    DisposableEffect(useFront) {
-        val selector = if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-        if (controller.hasCamera(selector)) controller.cameraSelector = selector
+    // CameraX starts up asynchronously; asking which cameras exist before then throws
+    // ("Camera not initialized"), so wait for it.
+    var isReady by remember { mutableStateOf(false) }
+    var canFlip by remember { mutableStateOf(false) }
+    DisposableEffect(controller) {
+        var active = true
+        val future = controller.initializationFuture
+        future.addListener({
+            if (active && runCatching { future.get() }.isSuccess) {
+                canFlip = runCatching {
+                    controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) &&
+                        controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                }.getOrDefault(false)
+                isReady = true
+            }
+        }, ContextCompat.getMainExecutor(context))
+        onDispose { active = false }
+    }
+    DisposableEffect(useFront, isReady) {
+        if (isReady) {
+            val wanted = if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            // Fall back to whichever camera the device has (e.g. an emulator with only one).
+            val selector = listOf(wanted, CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
+                .firstOrNull { runCatching { controller.hasCamera(it) }.getOrDefault(false) }
+            if (selector != null) controller.cameraSelector = selector
+            else errorRes = R.string.camera_unavailable
+        }
         onDispose { }
     }
 
     fun takePhoto() {
-        if (isTakingPhoto) return
+        if (isTakingPhoto || !isReady) return
         isTakingPhoto = true
         errorRes = null
         val file = MediaCapture.newFile(context)
@@ -247,8 +274,8 @@ private fun CameraViewfinder(
                 Text(stringResource(it), color = Color.White, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                ShutterButton(enabled = !isTakingPhoto, onClick = ::takePhoto)
-                IconButton(
+                ShutterButton(enabled = isReady && !isTakingPhoto, onClick = ::takePhoto)
+                if (canFlip) IconButton(
                     onClick = { useFront = !useFront },
                     colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
