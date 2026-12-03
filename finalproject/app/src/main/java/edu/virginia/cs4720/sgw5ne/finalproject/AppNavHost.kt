@@ -32,6 +32,9 @@ object Routes {
     // Detail screens and forms (no bottom bar). Patterns hold {arguments}.
     const val GROUP = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}"
     const val EVENT = "event/{${EventDetailsViewModel.ARG_EVENT_ID}}"
+    const val FRIENDS = "friends"
+    const val CALENDAR = "calendar"
+    const val CATEGORIES = "categories"
     const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
 
     fun group(groupId: String) = "group/$groupId"
@@ -145,7 +148,50 @@ fun AppNavHost(
                         popUpTo(navController.graph.id) { inclusive = true }
                     }
                 },
+                onEventClick = { navController.navigate(Routes.event(it.id)) },
+                onFriendsClick = { navController.navigate(Routes.FRIENDS) },
+                onCalendarClick = { navController.navigate(Routes.CALENDAR) }
+            )
+        }
+
+        composable(Routes.FRIENDS) {
+            val viewModel: FriendsViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            FriendsScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onFindFriendsClick = { navController.navigateToTab(TopLevelTab.SEARCH) }
+            )
+        }
+
+        composable(Routes.CALENDAR) {
+            val viewModel: CalendarViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            CalendarScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onSelectDate = viewModel::selectDate,
+                onShowMonth = viewModel::showMonth,
+                onTodayClick = viewModel::goToToday,
+                onShowMineChange = viewModel::setShowMine,
+                onShowSharedChange = viewModel::setShowShared,
+                onCategoriesClick = { navController.navigate(Routes.CATEGORIES) },
+                onAddEventClick = { navController.navigate(Routes.addEvent()) },
                 onEventClick = { navController.navigate(Routes.event(it.id)) }
+            )
+        }
+
+        composable(Routes.CATEGORIES) {
+            val viewModel: CategoriesViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            CategoriesScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onNewCategoryClick = viewModel::newCategory,
+                onCategoryClick = viewModel::edit,
+                onSave = viewModel::save,
+                onDelete = viewModel::delete,
+                onDismissEditor = viewModel::dismissEditor
             )
         }
 

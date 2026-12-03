@@ -73,7 +73,7 @@ import java.time.format.FormatStyle
 fun AddEventScreen(
     uiState: AddEventUiState,
     onSaveClick: (
-        title: String, location: String, groupId: String?,
+        title: String, location: String, groupId: String?, categoryId: String?,
         dateUtcMillis: Long?, startMinute: Int?, endMinute: Int?
     ) -> Unit,
     onCancelClick: () -> Unit,
@@ -85,6 +85,9 @@ fun AddEventScreen(
     // null = "Just me" (a personal event)
     var groupId by rememberSaveable { mutableStateOf(uiState.initialGroupId) }
     var groupMenuOpen by rememberSaveable { mutableStateOf(false) }
+    // null = no category. Only used for personal events.
+    var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryMenuOpen by rememberSaveable { mutableStateOf(false) }
     var dateUtcMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var startMinute by rememberSaveable { mutableStateOf<Int?>(null) }
     var endMinute by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -165,6 +168,43 @@ fun AddEventScreen(
                 }
             }
 
+            // Personal events can go in one of your calendar categories, which decides who sees them.
+            if (groupId == null) {
+                Box {
+                    val selected = uiState.categories.firstOrNull { it.id == categoryId }
+                    PickerField(
+                        label = stringResource(R.string.add_event_field_category),
+                        value = selected?.name ?: stringResource(R.string.add_event_no_category),
+                        icon = Icons.Filled.ArrowDropDown,
+                        enabled = enabled,
+                        onClick = { categoryMenuOpen = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DropdownMenu(expanded = categoryMenuOpen, onDismissRequest = { categoryMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.add_event_no_category)) },
+                            onClick = { categoryId = null; categoryMenuOpen = false }
+                        )
+                        uiState.categories.forEach { category ->
+                            DropdownMenuItem(
+                                text = { Text(category.name) },
+                                leadingIcon = { ColorDot(CategoryColors.of(category.colorIndex), size = 12) },
+                                onClick = { categoryId = category.id; categoryMenuOpen = false }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(
+                        if (uiState.categories.firstOrNull { it.id == categoryId }?.isPrivate == false)
+                            R.string.add_event_category_shared_note
+                        else R.string.add_event_category_private_note
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             PickerField(
                 label = stringResource(R.string.add_event_field_date),
                 value = dateUtcMillis?.let {
@@ -206,7 +246,7 @@ fun AddEventScreen(
             Spacer(Modifier.height(8.dp))
 
             Button(
-                onClick = { onSaveClick(title, location, groupId, dateUtcMillis, startMinute, endMinute) },
+                onClick = { onSaveClick(title, location, groupId, categoryId, dateUtcMillis, startMinute, endMinute) },
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
@@ -350,7 +390,7 @@ private fun AddEventScreenPreview() {
         Surface(color = MaterialTheme.colorScheme.background) {
             AddEventScreen(
                 uiState = AddEventUiState(errorRes = R.string.add_event_error_end_before_start),
-                onSaveClick = { _, _, _, _, _, _ -> },
+                onSaveClick = { _, _, _, _, _, _, _ -> },
                 onCancelClick = {}
             )
         }
@@ -364,7 +404,7 @@ private fun AddEventScreenDarkPreview() {
         Surface(color = MaterialTheme.colorScheme.background) {
             AddEventScreen(
                 uiState = AddEventUiState(),
-                onSaveClick = { _, _, _, _, _, _ -> },
+                onSaveClick = { _, _, _, _, _, _, _ -> },
                 onCancelClick = {}
             )
         }

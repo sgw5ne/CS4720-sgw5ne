@@ -61,12 +61,59 @@
     <string name="profile_handle">\@%1$s</string>
     <string name="profile_settings">Settings</string>
     <string name="profile_log_out">Log out</string>
-    <string name="profile_my_schedule">My schedule</string>
     <string name="profile_time_range">%1$s – %2$s</string>
     <string name="profile_pending_approval">Pending approval</string>
-    <string name="profile_empty_title">Nothing scheduled</string>
-    <string name="profile_empty_body">Add your own events, or join one from your groups.</string>
     <string name="profile_add_event">Add event</string>
+    <string name="profile_friends">Friends</string>
+    <string name="profile_my_calendar">My calendar</string>
+    <string name="profile_today">Today, %1$s</string>
+    <string name="profile_nothing_today">Nothing on your calendar today.</string>
+    <string name="profile_open_calendar">Open calendar</string>
+    
+    <!-- Friends list -->
+    <string name="friends_find">Find friends</string>
+    <string name="friends_empty_title">No friends yet</string>
+    <string name="friends_empty_body">Find people by username on the Search tab.</string>
+    
+    <!-- Calendar -->
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_categories">Categories</string>
+    <string name="calendar_filter_mine">My events</string>
+    <string name="calendar_filter_shared">Shared with me</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_nothing_this_day">Nothing on this day.</string>
+    
+    <!-- Categories -->
+    <string name="categories_explainer">Sort your own events into categories. Each category decides who else sees its events.</string>
+    <string name="categories_empty">No categories yet. Tap New category to add one.</string>
+    <string name="categories_new">New category</string>
+    <string name="categories_edit">Edit category</string>
+    <string name="categories_field_name">Name</string>
+    <string name="categories_color">Color</string>
+    <string name="categories_who_sees">Who can see these events</string>
+    <string name="categories_share_friends">All my friends</string>
+    <string name="categories_share_groups">Members of these groups:</string>
+    <string name="categories_no_groups">Join or create a group to share with it.</string>
+    <string name="categories_private_note">Only you will see these events.</string>
+    <string name="categories_only_you">Only you</string>
+    <string name="categories_friends">Friends</string>
+    <string name="categories_save">Save</string>
+    <string name="categories_delete">Delete category</string>
+    <string name="categories_delete_title">Delete “%1$s”?</string>
+    <string name="categories_delete_body">Its events stay on your calendar, without a category and visible only to you.</string>
+    <string name="categories_error_name_required">Give the category a name.</string>
+    <string name="categories_error_name_too_long">Category names can be up to 30 characters.</string>
+    <string name="categories_error_too_many_groups">A category can be shared with up to 10 groups.</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_green">Green</string>
+    <string name="color_red">Red</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_brown">Brown</string>
     <string name="event_personal">Personal</string>
 
     <!-- Add event -->
@@ -74,6 +121,10 @@
     <string name="add_event_field_location">Location (optional)</string>
     <string name="add_event_field_group">For</string>
     <string name="add_event_just_me">Just me (personal)</string>
+    <string name="add_event_field_category">Category</string>
+    <string name="add_event_no_category">No category</string>
+    <string name="add_event_category_private_note">Only you will see this event.</string>
+    <string name="add_event_category_shared_note">Shared with whoever this category is shared with.</string>
     <string name="add_event_field_date">Date</string>
     <string name="add_event_field_start">Start time</string>
     <string name="add_event_field_end">End time</string>
@@ -182,6 +233,14 @@
     <plurals name="event_going_count">
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="profile_friend_count">
+        <item quantity="one">%d friend</item>
+        <item quantity="other">%d friends</item>
+    </plurals>
+    <plurals name="calendar_event_count">
+        <item quantity="one">%d event</item>
+        <item quantity="other">%d events</item>
     </plurals>
     <plurals name="notifications_badge_description">
         <item quantity="one">%d new notification</item>

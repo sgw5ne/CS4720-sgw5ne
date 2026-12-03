@@ -24,6 +24,11 @@ import java.util.Locale
  *   title: String, location: String, startAt: Timestamp, endAt: Timestamp,
  *   groupId: String? and groupName: String? (both null = personal event),
  *   proposerId: uid, memberIds: [uid] (who's going), createdAt: Timestamp
+ * Personal events also carry their category and its sharing, copied from users/{uid}/categories:
+ *   categoryId: String?, categoryName: String, categoryColor: Int,
+ *   sharedWithFriends: Boolean, sharedGroupIds: [groupId]
+ * and a copy in groups/{groupId}/sharedEvents/{eventId} for each shared group (see [mirrorData]),
+ * because security rules can only let group members read what sits under the group.
  */
 class EventRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
@@ -32,13 +37,17 @@ class EventRepository(
     private val events get() = db.collection(EVENTS)
     private val uid get() = auth.currentUser?.uid
 
-    /** Upcoming events the current user is going to (personal and group): the Profile schedule. */
+    /** Upcoming events the current user is going to (personal and group). */
     fun observeMySchedule(): Flow<List<Event>> =
-        observeUpcoming(uid?.let { events.whereArrayContains("memberIds", it) })
+        observe(uid?.let { events.whereArrayContains("memberIds", it) }, upcomingOnly = true)
+
+    /** Every event the current user is going to, past ones included: their calendar. */
+    fun observeMyCalendar(): Flow<List<Event>> =
+        observe(uid?.let { events.whereArrayContains("memberIds", it) }, upcomingOnly = false)
 
     /** Upcoming events in one group, whether or not the current user is going. */
     fun observeGroupEvents(groupId: String): Flow<List<Event>> =
-        observeUpcoming(events.whereEqualTo("groupId", groupId))
+        observe(events.whereEqualTo("groupId", groupId), upcomingOnly = true)
 
     /** One event, live. Emits null if it doesn't exist (e.g. it was deleted). */
     fun observeEvent(eventId: String): Flow<Event?> = callbackFlow {
@@ -47,31 +56,55 @@ class EventRepository(
                 close(error)
                 return@addSnapshotListener
             }
-            trySend(snapshot?.takeIf { it.exists() }?.toEvent())
+            trySend(snapshot?.takeIf { it.exists() }?.let { eventFrom(it, uid) })
         }
         awaitClose { registration.remove() }
     }
 
     /**
      * Creates an event with the current user as organizer and first person going.
-     * [group] null = a personal event.
+     * [group] null = a personal event, optionally in [category] (which decides who it's shared with).
      */
-    suspend fun createEvent(title: String, location: String, start: Instant, end: Instant, group: Group?) {
+    suspend fun createEvent(
+        title: String,
+        location: String,
+        start: Instant,
+        end: Instant,
+        group: Group?,
+        category: Category? = null,
+    ) {
         val uid = uid ?: error("Must be signed in to add an event")
-        events.add(
-            mapOf(
-                "title" to title,
-                "location" to location,
-                "startAt" to start.toTimestamp(),
-                "endAt" to end.toTimestamp(),
-                "groupId" to group?.id,
-                // Copied onto the event so lists can show it without loading every group.
-                "groupName" to group?.name,
-                "proposerId" to uid,
-                "memberIds" to listOf(uid),
-                "createdAt" to FieldValue.serverTimestamp(),
-            )
-        ).await()
+        val ref = events.document()
+        val startAt = start.toTimestamp()
+        val endAt = end.toTimestamp()
+        val data = mutableMapOf<String, Any?>(
+            "title" to title,
+            "location" to location,
+            "startAt" to startAt,
+            "endAt" to endAt,
+            "groupId" to group?.id,
+            // Copied onto the event so lists can show it without loading every group.
+            "groupName" to group?.name,
+            "proposerId" to uid,
+            "memberIds" to listOf(uid),
+            "createdAt" to FieldValue.serverTimestamp(),
+        )
+        val batch = db.batch()
+        if (group == null) {
+            data += categoryFields(category)
+            val sharedGroupIds = category?.sharedGroupIds.orEmpty()
+            if (sharedGroupIds.isNotEmpty()) {
+                val ownerName = myUsername(uid)
+                sharedGroupIds.forEach { groupId ->
+                    batch.set(
+                        sharedEventRef(groupId, ref.id),
+                        mirrorData(uid, ownerName, title, location, startAt, endAt, category)
+                    )
+                }
+            }
+        }
+        batch.set(ref, data)
+        batch.commit().await()
     }
 
     /** Adds the current user to the event's going list. */
@@ -86,16 +119,29 @@ class EventRepository(
         events.document(eventId).update("memberIds", FieldValue.arrayRemove(uid)).await()
     }
 
+    /** Deletes the event and the copies of it shared to groups. */
     suspend fun delete(eventId: String) {
-        events.document(eventId).delete().await()
+        val ref = events.document(eventId)
+        @Suppress("UNCHECKED_CAST")
+        val sharedGroupIds = ref.get().await().get("sharedGroupIds") as? List<String> ?: emptyList()
+        val batch = db.batch()
+        sharedGroupIds.forEach { batch.delete(sharedEventRef(it, eventId)) }
+        batch.delete(ref)
+        batch.commit().await()
     }
 
+    private suspend fun myUsername(uid: String): String =
+        db.collection(AuthRepository.USERS).document(uid).get().await().getString("username").orEmpty()
+
+    private fun sharedEventRef(groupId: String, eventId: String) =
+        db.collection(GroupRepository.GROUPS).document(groupId).collection(SHARED_EVENTS).document(eventId)
+
     /**
-     * Live, upcoming (today onward), soonest-first events matching [query].
+     * Live events matching [query], soonest first ([upcomingOnly]: today onward).
      * Filtering and sorting happen here rather than in the query, so Firestore doesn't
      * need composite indexes.
      */
-    private fun observeUpcoming(query: Query?): Flow<List<Event>> = callbackFlow {
+    private fun observe(query: Query?, upcomingOnly: Boolean): Flow<List<Event>> = callbackFlow {
         if (query == null) {
             trySend(emptyList())
             close()
@@ -108,46 +154,90 @@ class EventRepository(
             }
             val startOfToday = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             val result = snapshot?.documents.orEmpty()
-                .mapNotNull { it.toEvent() }
-                .filter { it.startMillis >= startOfToday }
+                .mapNotNull { eventFrom(it, uid) }
+                .filter { !upcomingOnly || it.startMillis >= startOfToday }
                 .sortedBy { it.startMillis }
             trySend(result)
         }
         awaitClose { registration.remove() }
     }
 
-    private fun DocumentSnapshot.toEvent(): Event? {
-        val title = getString("title") ?: return null
-        val startInstant = getTimestamp("startAt")?.toInstant() ?: return null
-        val start = startInstant.atZone(ZoneId.systemDefault())
-        val end = getTimestamp("endAt")?.toInstant()?.atZone(ZoneId.systemDefault())
-        val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) // 12h/24h per the phone's locale
-        @Suppress("UNCHECKED_CAST")
-        val memberIds = get("memberIds") as? List<String> ?: emptyList()
-        val groupId = getString("groupId")
-        return Event(
-            id = id,
-            title = title,
-            groupName = getString("groupName").orEmpty(),
-            location = getString("location").orEmpty(),
-            date = start.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())),
-            time = start.format(timeFormat),
-            endTime = end?.format(timeFormat).orEmpty(),
-            isPersonal = groupId == null,
-            groupId = groupId,
-            startMillis = startInstant.toEpochMilli(),
-            goingCount = memberIds.size,
-            isGoing = uid in memberIds,
-            isOrganizer = getString("proposerId") == uid,
-        )
-    }
-
-    private fun Instant.toTimestamp() = Timestamp(epochSecond, nano)
-    private fun Timestamp.toInstant(): Instant = Instant.ofEpochSecond(seconds, nanoseconds.toLong())
-
     companion object {
         const val EVENTS = "events"
+        /** groups/{groupId}/sharedEvents/{eventId}: copies of personal events shared with a group. */
+        const val SHARED_EVENTS = "sharedEvents"
         const val MAX_TITLE_LENGTH = 60
         const val MAX_LOCATION_LENGTH = 80
+
+        /** The category fields stored on a personal event. [category] null = uncategorized, private. */
+        fun categoryFields(category: Category?): Map<String, Any?> = mapOf(
+            "categoryId" to category?.id,
+            "categoryName" to category?.name.orEmpty(),
+            "categoryColor" to (category?.colorIndex ?: 0),
+            "sharedWithFriends" to (category?.shareWithFriends ?: false),
+            "sharedGroupIds" to category?.sharedGroupIds.orEmpty(),
+        )
+
+        /** The copy of a personal event stored under each group it's shared with. */
+        fun mirrorData(
+            ownerId: String,
+            ownerName: String,
+            title: String,
+            location: String,
+            startAt: Timestamp,
+            endAt: Timestamp,
+            category: Category?,
+        ): Map<String, Any> = mapOf(
+            "ownerId" to ownerId,
+            "ownerName" to ownerName,
+            "title" to title,
+            "location" to location,
+            "startAt" to startAt,
+            "endAt" to endAt,
+            "categoryName" to category?.name.orEmpty(),
+            "categoryColor" to (category?.colorIndex ?: 0),
+        )
+
+        /**
+         * Builds an [Event] from an `events` document, or from a shared copy under a group
+         * ([isShared] = true, where the owner is in `ownerId`/`ownerName`).
+         */
+        fun eventFrom(doc: DocumentSnapshot, myUid: String?, isShared: Boolean = false): Event? {
+            val title = doc.getString("title") ?: return null
+            val startInstant = doc.getTimestamp("startAt")?.toInstant() ?: return null
+            val endInstant = doc.getTimestamp("endAt")?.toInstant()
+            val start = startInstant.atZone(ZoneId.systemDefault())
+            val end = endInstant?.atZone(ZoneId.systemDefault())
+            val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) // 12h/24h per the phone's locale
+            @Suppress("UNCHECKED_CAST")
+            val memberIds = doc.get("memberIds") as? List<String> ?: emptyList()
+            val groupId = doc.getString("groupId")
+            val categoryName = doc.getString("categoryName").orEmpty()
+            val hasCategory = if (isShared) categoryName.isNotEmpty() else doc.getString("categoryId") != null
+            return Event(
+                id = doc.id,
+                title = title,
+                groupName = doc.getString("groupName").orEmpty(),
+                location = doc.getString("location").orEmpty(),
+                date = start.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())),
+                time = start.format(timeFormat),
+                endTime = end?.format(timeFormat).orEmpty(),
+                isPersonal = groupId == null,
+                groupId = groupId,
+                startMillis = startInstant.toEpochMilli(),
+                endMillis = endInstant?.toEpochMilli() ?: startInstant.toEpochMilli(),
+                goingCount = memberIds.size,
+                isGoing = myUid in memberIds,
+                isOrganizer = doc.getString(if (isShared) "ownerId" else "proposerId") == myUid,
+                categoryId = doc.getString("categoryId"),
+                categoryName = categoryName,
+                colorIndex = if (hasCategory) doc.getLong("categoryColor")?.toInt() ?: 0 else null,
+                isShared = isShared,
+                ownerName = doc.getString("ownerName").orEmpty(),
+            )
+        }
+
+        private fun Instant.toTimestamp() = Timestamp(epochSecond, nano)
+        private fun Timestamp.toInstant(): Instant = Instant.ofEpochSecond(seconds, nanoseconds.toLong())
     }
 }

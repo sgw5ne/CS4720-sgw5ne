@@ -34,6 +34,21 @@ service cloud.firestore {
       allow delete: if isUser(uid);
 
       // TODO: users/{uid}/notifications
+
+      // Calendar categories: only you see and edit your own. Their sharing settings are
+      // copied onto your events (see events) and into groups/{id}/sharedEvents.
+      match /categories/{categoryId} {
+        allow read, delete: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['name', 'colorIndex', 'shareWithFriends', 'sharedGroupIds'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
+          && request.resource.data.colorIndex is int
+          && request.resource.data.colorIndex >= 0 && request.resource.data.colorIndex < 8
+          && request.resource.data.shareWithFriends is bool
+          && request.resource.data.sharedGroupIds is list
+          && request.resource.data.sharedGroupIds.size() <= 10;
+      }
     }
 
     // ---------- friendRequests/{fromId}_{toId} and friendships/{smallerUid}_{largerUid} ----------
@@ -141,6 +156,24 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
 
       // TODO: groups/{groupId}/messages
+
+      // Copies of members' personal events shared with this group through a category.
+      // read = group members. write = the event's owner, while a member, and only for an
+      // event of theirs that lists this group in sharedGroupIds (getAfter: the event may
+      // be written in the same batch).
+      match /sharedEvents/{eventId} {
+        allow read: if signedIn() && request.auth.uid in groupData(groupId).memberIds;
+
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(
+               ['ownerId', 'ownerName', 'title', 'location', 'startAt', 'endAt', 'categoryName', 'categoryColor'])
+          && request.resource.data.ownerId == request.auth.uid
+          && isGroupMember(groupId)
+          && getAfter(/databases/$(database)/documents/events/$(eventId)).data.proposerId == request.auth.uid
+          && groupId in getAfter(/databases/$(database)/documents/events/$(eventId)).data.sharedGroupIds;
+
+        allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+      }
     }
 
     // ---------- events/{eventId} ----------
@@ -159,6 +192,22 @@ service cloud.firestore {
         && data.endAt > data.startAt;
     }
 
+    // Personal events carry their category and its sharing (copied from the owner's category).
+    function validEventCategory(data) {
+      return (data.get('categoryId', null) == null || data.categoryId is string)
+        && data.get('categoryName', '') is string
+        && data.get('categoryColor', 0) is int
+        && data.get('sharedWithFriends', false) is bool
+        && data.get('sharedGroupIds', []) is list
+        && data.get('sharedGroupIds', []).size() <= 10;
+    }
+
+    function hasNoCategory(data) {
+      return data.get('categoryId', null) == null
+        && data.get('sharedWithFriends', false) == false
+        && data.get('sharedGroupIds', []).size() == 0;
+    }
+
     function groupData(groupId) {
       return get(/databases/$(database)/documents/groups/$(groupId)).data;
     }
@@ -172,14 +221,20 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
+      // Friends also see personal events whose category is shared with friends.
       allow read: if signedIn()
-        && (request.auth.uid in resource.data.memberIds || isGroupMember(resource.data.groupId));
+        && (request.auth.uid in resource.data.memberIds
+          || isGroupMember(resource.data.groupId)
+          || (resource.data.get('sharedWithFriends', false) == true
+            && areFriends(request.auth.uid, resource.data.proposerId)));
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(
              ['title', 'location', 'startAt', 'endAt', 'groupId', 'groupName',
-              'proposerId', 'memberIds', 'createdAt'])
+              'proposerId', 'memberIds', 'createdAt',
+              'categoryId', 'categoryName', 'categoryColor', 'sharedWithFriends', 'sharedGroupIds'])
         && validEventDetails(request.resource.data)
+        && validEventCategory(request.resource.data)
         && request.resource.data.proposerId == request.auth.uid
         && request.resource.data.memberIds == [request.auth.uid]
         && request.resource.data.createdAt == request.time
@@ -187,9 +242,11 @@ service cloud.firestore {
           // Personal event: no group.
           (request.resource.data.groupId == null && request.resource.data.get('groupName', null) == null)
           // Group event: only a member of that group can add one.
+          // Group event: only a member of that group can add one. Categories are for personal events.
           || (request.resource.data.groupId is string
             && isGroupMember(request.resource.data.groupId)
-            && request.resource.data.groupName == groupData(request.resource.data.groupId).name)
+            && request.resource.data.groupName == groupData(request.resource.data.groupId).name
+            && hasNoCategory(request.resource.data))
         );
 
       allow update: if signedIn() && (
@@ -197,6 +254,11 @@ service cloud.firestore {
         ((resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId))
           && changedOnly(['title', 'location', 'startAt', 'endAt'])
           && validEventDetails(request.resource.data))
+        // The owner of a personal event changes its category (and so its sharing).
+        || (resource.data.proposerId == request.auth.uid
+          && resource.data.groupId == null
+          && changedOnly(['categoryId', 'categoryName', 'categoryColor', 'sharedWithFriends', 'sharedGroupIds'])
+          && validEventCategory(request.resource.data))
         // A group member joins by adding only themselves.
         || (isGroupMember(resource.data.groupId)
           && !(request.auth.uid in resource.data.memberIds)
