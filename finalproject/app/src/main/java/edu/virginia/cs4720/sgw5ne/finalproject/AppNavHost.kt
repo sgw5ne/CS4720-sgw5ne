@@ -26,6 +26,7 @@ object Routes {
     const val MESSAGES = "messages"
     const val GROUPS = "groups"
     const val SEARCH = "search"
+    const val NOTIFICATIONS = "notifications"
     const val PROFILE = "profile"
 
     // Detail screens and forms (no bottom bar). Patterns hold {arguments}.
@@ -112,9 +113,22 @@ fun AppNavHost(
             val uiState by viewModel.uiState.collectAsState()
             HomeScreen(
                 uiState = uiState,
-                pendingApprovalCount = 0, // No approval flow yet: events are joined directly.
-                onEventClick = { navController.navigate(Routes.event(it.id)) },
-                onPendingApprovalsClick = { navController.navigateToTab(TopLevelTab.PROFILE) }
+                onEventClick = { navController.navigate(Routes.event(it.id)) }
+            )
+        }
+
+        composable(Routes.NOTIFICATIONS) {
+            val viewModel: NotificationsViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            NotificationsScreen(
+                uiState = uiState,
+                onAcceptFriend = viewModel::acceptFriend,
+                onDeclineFriend = viewModel::declineFriend,
+                onJoinGroup = viewModel::joinGroup,
+                onDeclineInvite = viewModel::declineInvite,
+                onApproveInvite = viewModel::approveInvite,
+                onRejectInvite = viewModel::rejectInvite,
+                onMessageShown = viewModel::onMessageShown
             )
         }
 
@@ -202,10 +216,13 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onNewEventClick = { navController.navigate(Routes.addEvent(viewModel.groupId)) },
                 onEventClick = { navController.navigate(Routes.event(it.id)) },
-                onAddFriendsClick = viewModel::openAddDialog,
-                onAddFriend = viewModel::addFriend,
-                onDismissAddDialog = viewModel::dismissAddDialog,
-                onAddedMessageShown = viewModel::onAddedMessageShown
+                onInviteFriendsClick = viewModel::openInviteDialog,
+                onInviteFriend = viewModel::inviteFriend,
+                onDismissInviteDialog = viewModel::dismissInviteDialog,
+                onSettingsClick = viewModel::openSettings,
+                onRequireAdminApprovalChange = viewModel::setRequireAdminApproval,
+                onDismissSettings = viewModel::dismissSettings,
+                onMessageShown = viewModel::onMessageShown
             )
         }
 

@@ -48,12 +48,12 @@
     <string name="tab_messages">Messages</string>
     <string name="tab_groups">Groups</string>
     <string name="tab_search">Search</string>
+    <string name="tab_notifications">Alerts</string>
     <string name="tab_profile">Profile</string>
 
     <!-- Home -->
     <string name="home_title">Upcoming Events</string>
     <string name="home_event_group_at_location">%1$s @ %2$s</string>
-    <string name="home_pending_approvals">Pending approvals</string>
     <string name="home_empty_title">No upcoming events</string>
     <string name="home_empty_body">Events from your groups will show up here.</string>
 
@@ -94,10 +94,10 @@
     <string name="groups_new_group">New group</string>
     <string name="groups_members">Members</string>
     <string name="groups_empty_title">No groups yet</string>
-    <string name="groups_empty_body">Create a group, or ask a friend to add you to theirs.</string>
+    <string name="groups_empty_body">Create a group, or ask a friend to invite you to theirs.</string>
     <string name="groups_field_name">Group name</string>
     <string name="groups_name_counter">%1$d / %2$d</string>
-    <string name="groups_invite_only_explainer">Groups are invite-only. Once it\'s created, add your friends from the group\'s page.</string>
+    <string name="groups_invite_only_explainer">Groups are invite-only. Once it\'s created, invite your friends from the group\'s page.</string>
     <string name="groups_create">Create</string>
     <string name="groups_created">Created “%1$s”</string>
     <string name="groups_error_name_required">Give your group a name.</string>
@@ -111,11 +111,38 @@
     <string name="group_unknown_member">Unknown member</string>
     <string name="group_role_owner">Owner</string>
     <string name="group_role_admin">Admin</string>
-    <string name="group_add_friends">Add friends</string>
-    <string name="group_add">Add</string>
+    <string name="group_invite_friends">Invite friends</string>
+    <string name="group_invite">Invite</string>
+    <string name="group_invite_explainer">They\'ll join once they accept.</string>
+    <string name="group_invite_explainer_approval">An admin has to approve your invites first. Then they\'ll join once they accept.</string>
+    <string name="group_invite_status_invited">Invited</string>
+    <string name="group_invite_status_awaiting_admin">Awaiting admin</string>
+    <string name="group_invite_sent">Invited @%1$s</string>
+    <string name="group_invite_sent_for_approval">Invite for @%1$s sent to the admins for approval</string>
+    <string name="group_settings">Group settings</string>
+    <string name="group_setting_require_approval">Admins approve invites</string>
+    <string name="group_setting_require_approval_on">Invites from members wait for an admin to approve them.</string>
+    <string name="group_setting_require_approval_off">Members can invite their friends without approval.</string>
+    
+    <!-- Notifications -->
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_friend_requests">Friend requests</string>
+    <string name="notifications_group_invitations">Group invitations</string>
+    <string name="notifications_waiting_for_you">Waiting for your approval</string>
+    <string name="notifications_wants_to_be_friends">Wants to be your friend.</string>
+    <string name="notifications_invited_by">@%1$s invited you to join.</string>
+    <string name="notifications_wants_to_invite">@%1$s wants to invite @%2$s.</string>
+    <string name="notifications_accept">Accept</string>
+    <string name="notifications_join">Join</string>
+    <string name="notifications_decline">Decline</string>
+    <string name="notifications_approve">Approve</string>
+    <string name="notifications_reject">Reject</string>
+    <string name="notifications_joined">You joined “%1$s”</string>
+    <string name="notifications_approved">Approved. @%1$s can now accept the invite.</string>
+    <string name="notifications_now_friends">You and @%1$s are now friends</string>
+    <string name="notifications_empty">You\'re all caught up.</string>
     <string name="group_add_no_friends">You don\'t have any friends yet. Find people on the Search tab.</string>
     <string name="group_add_all_friends_in">All your friends are already in this group.</string>
-    <string name="group_friend_added">Added @%1$s</string>
 
     <!-- Event Details -->
     <string name="event_detail_group">Group</string>
@@ -136,7 +163,7 @@
     <!-- Search -->
     <string name="search_hint">Search people by username</string>
     <string name="search_empty_title">Find friends</string>
-    <string name="search_empty_body">Search by username to add friends. You can then add them to your groups.</string>
+    <string name="search_empty_body">Search by username to add friends. You can then invite them to your groups.</string>
     <string name="search_no_results_title">No one found</string>
     <string name="search_no_results_body">Check the spelling of their username.</string>
     <string name="search_add_friend">Add friend</string>
@@ -155,6 +182,10 @@
     <plurals name="event_going_count">
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="notifications_badge_description">
+        <item quantity="one">%d new notification</item>
+        <item quantity="other">%d new notifications</item>
     </plurals>
     <plurals name="messages_unread_description">
         <item quantity="one">%d unread message</item>

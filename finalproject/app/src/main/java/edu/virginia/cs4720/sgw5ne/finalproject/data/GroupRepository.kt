@@ -63,7 +63,8 @@ class GroupRepository(
 
     /**
      * Creates an invite-only group with the current user as its owner, only admin and only member.
-     * Members add their friends to it from the group page (see [addMember]).
+     * Members invite their friends from the group page (see [GroupInviteRepository]).
+     * New groups let members invite without admin approval; admins can change that in settings.
      */
     suspend fun createGroup(name: String): String {
         val uid = auth.currentUser?.uid ?: error("Must be signed in to create a group")
@@ -71,6 +72,7 @@ class GroupRepository(
             mapOf(
                 "name" to name,
                 "nameLower" to name.lowercase(),
+                "requireAdminApproval" to false,
                 "ownerId" to uid,
                 "adminIds" to listOf(uid),
                 "memberIds" to listOf(uid),
@@ -80,9 +82,9 @@ class GroupRepository(
         return doc.id
     }
 
-    /** Adds one of the current user's friends to a group they're in (the rules check the friendship). */
-    suspend fun addMember(groupId: String, uid: String) {
-        groups.document(groupId).update("memberIds", FieldValue.arrayUnion(uid)).await()
+    /** Admins only: whether invites from non-admin members need an admin's approval. */
+    suspend fun setRequireAdminApproval(groupId: String, required: Boolean) {
+        groups.document(groupId).update("requireAdminApproval", required).await()
     }
 
     private fun DocumentSnapshot.toGroup(): Group? {
@@ -95,6 +97,8 @@ class GroupRepository(
             id = id,
             name = name,
             memberCount = memberIds.size,
+            // Groups made before this setting existed don't require approval.
+            requireAdminApproval = getBoolean("requireAdminApproval") ?: false,
             ownerId = getString("ownerId").orEmpty(),
             adminIds = adminIds,
             memberIds = memberIds,

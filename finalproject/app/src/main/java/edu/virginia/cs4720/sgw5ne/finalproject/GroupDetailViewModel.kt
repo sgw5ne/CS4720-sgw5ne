@@ -4,11 +4,15 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuth
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupInvite
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupInviteRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.InviteStatus
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
@@ -26,6 +30,16 @@ data class GroupMember(
     val isAdmin: Boolean,
 )
 
+/** One-time messages on the group page, shown in a snackbar, then cleared. */
+sealed interface GroupMessage {
+    /** The invite went straight to them. */
+    data class Invited(val username: String) : GroupMessage
+
+    /** The invite is waiting for an admin to approve it. */
+    data class SentForApproval(val username: String) : GroupMessage
+    data class Failed(@StringRes val errorRes: Int) : GroupMessage
+}
+
 data class GroupDetailUiState(
     val group: Group? = null,
     val members: List<GroupMember> = emptyList(),
@@ -34,18 +48,27 @@ data class GroupDetailUiState(
     /** Loaded, but the group doesn't exist (or you can no longer see it). */
     val isMissing: Boolean = false,
     @StringRes val errorRes: Int? = null,
-    // "Add friends" dialog
+    val myUid: String? = null,
+    // "Invite friends" dialog
     val friends: List<UserSummary> = emptyList(),
-    val showAddDialog: Boolean = false,
-    /** The friend being added right now. */
-    val addingUid: String? = null,
-    @StringRes val addErrorRes: Int? = null,
-    /** Username of a friend just added, shown once in a snackbar, then cleared. */
-    val addedUsername: String? = null,
+    /** Invites you've sent for this group that haven't been answered yet. */
+    val mySentInvites: List<GroupInvite> = emptyList(),
+    val showInviteDialog: Boolean = false,
+    /** The friend an invite is being sent to right now. */
+    val invitingUid: String? = null,
+    // Settings dialog (admins)
+    val showSettings: Boolean = false,
+    val isSavingSettings: Boolean = false,
+    val message: GroupMessage? = null,
 ) {
-    /** Your friends who aren't in this group yet: the ones you can add. */
-    val addableFriends: List<UserSummary>
+    val isAdmin: Boolean get() = myUid != null && group?.adminIds?.contains(myUid) == true
+
+    /** Your friends who aren't in this group yet: the ones you can invite. */
+    val invitableFriends: List<UserSummary>
         get() = friends.filter { friend -> group?.memberIds?.contains(friend.uid) != true }
+
+    /** Your pending invite to [uid] for this group, if any. */
+    fun pendingInviteTo(uid: String): GroupInvite? = mySentInvites.firstOrNull { it.invitee.uid == uid }
 }
 
 /** The group page. The group id comes from the navigation route ("group/{groupId}"). */
@@ -55,10 +78,11 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val eventRepository = EventRepository()
     private val userRepository = UserRepository()
     private val friendRepository = FriendRepository()
+    private val inviteRepository = GroupInviteRepository()
 
     val groupId: String = checkNotNull(savedStateHandle[ARG_GROUP_ID])
 
-    private val _uiState = MutableStateFlow(GroupDetailUiState())
+    private val _uiState = MutableStateFlow(GroupDetailUiState(myUid = FirebaseAuth.getInstance().currentUser?.uid))
     val uiState: StateFlow<GroupDetailUiState> = _uiState.asStateFlow()
 
     /** Member ids we last looked up usernames for, so we only refetch when membership changes. */
@@ -83,6 +107,11 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 .catch { emit(emptyList()) }
                 .collect { friends -> _uiState.update { it.copy(friends = friends) } }
         }
+        viewModelScope.launch {
+            inviteRepository.observeMySentInvites(groupId)
+                .catch { emit(emptyList()) }
+                .collect { invites -> _uiState.update { it.copy(mySentInvites = invites) } }
+        }
     }
 
     private fun loadMembers(group: Group) {
@@ -103,31 +132,60 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
     }
 
-    fun openAddDialog() {
-        _uiState.update { it.copy(showAddDialog = true, addErrorRes = null) }
+    fun openInviteDialog() {
+        _uiState.update { it.copy(showInviteDialog = true) }
     }
 
-    fun dismissAddDialog() {
-        if (_uiState.value.addingUid != null) return
-        _uiState.update { it.copy(showAddDialog = false, addErrorRes = null) }
+    fun dismissInviteDialog() {
+        if (_uiState.value.invitingUid != null) return
+        _uiState.update { it.copy(showInviteDialog = false) }
     }
 
-    /** Adds [friend] to the group. The dialog stays open so you can add several people. */
-    fun addFriend(friend: UserSummary) {
-        if (_uiState.value.addingUid != null) return
-        _uiState.update { it.copy(addingUid = friend.uid, addErrorRes = null) }
+    /** Invites [friend]. The dialog stays open so you can invite several people. */
+    fun inviteFriend(friend: UserSummary) {
+        val group = _uiState.value.group ?: return
+        if (_uiState.value.invitingUid != null) return
+        _uiState.update { it.copy(invitingUid = friend.uid) }
+        viewModelScope.launch {
+            val message = try {
+                when (inviteRepository.invite(group, friend)) {
+                    InviteStatus.AWAITING_INVITEE -> GroupMessage.Invited(friend.username)
+                    InviteStatus.AWAITING_ADMIN -> GroupMessage.SentForApproval(friend.username)
+                }
+            } catch (e: Exception) {
+                GroupMessage.Failed(firebaseErrorMessage(e))
+            }
+            _uiState.update { it.copy(invitingUid = null, message = message) }
+        }
+    }
+
+    fun openSettings() {
+        _uiState.update { it.copy(showSettings = true) }
+    }
+
+    fun dismissSettings() {
+        if (_uiState.value.isSavingSettings) return
+        _uiState.update { it.copy(showSettings = false) }
+    }
+
+    /** Saved as soon as the switch is flipped; the group listener updates the switch. */
+    fun setRequireAdminApproval(required: Boolean) {
+        if (_uiState.value.isSavingSettings) return
+        _uiState.update { it.copy(isSavingSettings = true) }
         viewModelScope.launch {
             try {
-                groupRepository.addMember(groupId, friend.uid)
-                _uiState.update { it.copy(addingUid = null, addedUsername = friend.username) }
+                groupRepository.setRequireAdminApproval(groupId, required)
+                _uiState.update { it.copy(isSavingSettings = false) }
             } catch (e: Exception) {
-                _uiState.update { it.copy(addingUid = null, addErrorRes = firebaseErrorMessage(e)) }
+                _uiState.update {
+                    it.copy(isSavingSettings = false, message = GroupMessage.Failed(firebaseErrorMessage(e)))
+                }
             }
         }
     }
 
-    fun onAddedMessageShown() {
-        _uiState.update { it.copy(addedUsername = null) }
+    fun onMessageShown() {
+        _uiState.update { it.copy(message = null) }
     }
 
     companion object {

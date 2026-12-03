@@ -7,8 +7,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
@@ -21,8 +23,10 @@ class MainActivity : ComponentActivity() {
             FinalprojectTheme {
                 val navController = rememberNavController()
                 val backStackEntry by navController.currentBackStackEntryAsState()
-                // Bottom bar only appears on the five top-level tabs, not the login flow.
+                // Bottom bar only appears on the top-level tabs, not the login flow.
                 val currentTab = TopLevelTab.fromRoute(backStackEntry?.destination?.route)
+                val badgeViewModel: NotificationBadgeViewModel = viewModel()
+                val notificationCount by badgeViewModel.count.collectAsState()
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -30,7 +34,8 @@ class MainActivity : ComponentActivity() {
                         if (currentTab != null) {
                             AppBottomBar(
                                 currentTab = currentTab,
-                                onTabSelected = { navController.navigateToTab(it) }
+                                onTabSelected = { navController.navigateToTab(it) },
+                                notificationCount = notificationCount
                             )
                         }
                     }

@@ -13,11 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -34,31 +31,17 @@ import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
  * Home: "Upcoming Events". A scrolling list of event cards (title, group @ location,
- * date + time), with a "Pending approvals" shortcut in the bottom-start corner.
- * The bottom bar is supplied by the app scaffold, not this screen.
+ * date + time). The bottom bar is supplied by the app scaffold, not this screen.
  */
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
-    pendingApprovalCount: Int,
     onEventClick: (Event) -> Unit,
-    onPendingApprovalsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val events = uiState.events
     Scaffold(
         modifier = modifier,
-        // Wireframe places the pending-approvals shortcut bottom-left, just above the nav bar.
-        // Only shown when there's something pending.
-        floatingActionButtonPosition = androidx.compose.material3.FabPosition.Start,
-        floatingActionButton = {
-            if (pendingApprovalCount > 0) {
-                PendingApprovalsButton(
-                    count = pendingApprovalCount,
-                    onClick = onPendingApprovalsClick
-                )
-            }
-        },
         // The outer app Scaffold already handles system bar insets.
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0)
     ) { innerPadding ->
@@ -86,8 +69,7 @@ fun HomeScreen(
                 }
                 events.isEmpty() -> EmptyEvents(modifier = Modifier.fillMaxSize())
                 else -> LazyColumn(
-                    // Extra bottom padding so the last card can scroll clear of the FAB.
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -168,29 +150,6 @@ private fun DateTimeChip(text: String) {
 }
 
 @Composable
-private fun PendingApprovalsButton(count: Int, onClick: () -> Unit) {
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-    ) {
-        BadgedBox(
-            badge = {
-                if (count > 0) {
-                    Badge { Text(count.toString()) }
-                }
-            }
-        ) {
-            Text(
-                text = stringResource(R.string.home_pending_approvals),
-                // Leave room for the badge so it doesn't cover the label.
-                modifier = Modifier.padding(end = if (count > 0) 12.dp else 0.dp)
-            )
-        }
-    }
-}
-
-@Composable
 private fun EmptyEvents(modifier: Modifier = Modifier) {
     Box(contentAlignment = Alignment.Center, modifier = modifier.padding(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -225,9 +184,7 @@ private fun HomeScreenPreview() {
         ) { padding ->
             HomeScreen(
                 uiState = HomeUiState(events = previewEvents, isLoading = false),
-                pendingApprovalCount = 2,
                 onEventClick = {},
-                onPendingApprovalsClick = {},
                 modifier = Modifier.padding(padding)
             )
         }
@@ -243,9 +200,7 @@ private fun HomeScreenEmptyDarkPreview() {
         ) { padding ->
             HomeScreen(
                 uiState = HomeUiState(isLoading = false),
-                pendingApprovalCount = 0,
                 onEventClick = {},
-                onPendingApprovalsClick = {},
                 modifier = Modifier.padding(padding)
             )
         }

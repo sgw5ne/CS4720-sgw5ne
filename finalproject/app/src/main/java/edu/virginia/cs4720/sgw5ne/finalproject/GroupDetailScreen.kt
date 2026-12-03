@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -18,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -31,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,21 +45,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupInvite
+import edu.virginia.cs4720.sgw5ne.finalproject.data.InviteStatus
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
  * Group page: the group's name and size, its upcoming events (with a "New event"
- * button) and its member list, where "Add friends" adds your friends to the group.
+ * button) and its member list, where "Invite friends" invites your friends to join.
+ * Admins get a settings button (top right) to require admin approval for invites.
  * Opened by tapping a group or its Members button.
  */
 @Composable
@@ -63,20 +70,28 @@ fun GroupDetailScreen(
     onBackClick: () -> Unit,
     onNewEventClick: () -> Unit,
     onEventClick: (Event) -> Unit,
-    onAddFriendsClick: () -> Unit,
-    onAddFriend: (UserSummary) -> Unit,
-    onDismissAddDialog: () -> Unit,
-    onAddedMessageShown: () -> Unit,
+    onInviteFriendsClick: () -> Unit,
+    onInviteFriend: (UserSummary) -> Unit,
+    onDismissInviteDialog: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onRequireAdminApprovalChange: (Boolean) -> Unit,
+    onDismissSettings: () -> Unit,
+    onMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val group = uiState.group
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val addedMessage = uiState.addedUsername?.let { stringResource(R.string.group_friend_added, it) }
-    LaunchedEffect(addedMessage) {
-        if (addedMessage != null) {
-            snackbarHostState.showSnackbar(addedMessage)
-            onAddedMessageShown()
+    val message = when (val m = uiState.message) {
+        is GroupMessage.Invited -> stringResource(R.string.group_invite_sent, m.username)
+        is GroupMessage.SentForApproval -> stringResource(R.string.group_invite_sent_for_approval, m.username)
+        is GroupMessage.Failed -> stringResource(m.errorRes)
+        null -> null
+    }
+    LaunchedEffect(message) {
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            onMessageShown()
         }
     }
 
@@ -97,10 +112,10 @@ fun GroupDetailScreen(
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            // Header: back arrow + group name.
+            // Header: back arrow + group name (+ settings for admins).
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 24.dp, top = 16.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)
             ) {
                 IconButton(onClick = onBackClick) {
                     Icon(
@@ -116,6 +131,11 @@ fun GroupDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
+                if (group != null && uiState.isAdmin) {
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.group_settings))
+                    }
+                }
             }
 
             when {
@@ -138,39 +158,63 @@ fun GroupDetailScreen(
                     uiState = uiState,
                     group = group,
                     onEventClick = onEventClick,
-                    onAddFriendsClick = onAddFriendsClick
+                    onInviteFriendsClick = onInviteFriendsClick
                 )
             }
         }
     }
 
-    if (uiState.showAddDialog) {
-        AddFriendsDialog(
-            friends = uiState.addableFriends,
+    if (uiState.showInviteDialog && group != null) {
+        InviteFriendsDialog(
+            friends = uiState.invitableFriends,
             hasAnyFriends = uiState.friends.isNotEmpty(),
-            addingUid = uiState.addingUid,
-            errorRes = uiState.addErrorRes,
-            onAddFriend = onAddFriend,
-            onDismiss = onDismissAddDialog
+            // Explain up front when your invites will need an admin's OK.
+            needsApproval = group.requireAdminApproval && !uiState.isAdmin,
+            pendingInviteTo = uiState::pendingInviteTo,
+            invitingUid = uiState.invitingUid,
+            onInviteFriend = onInviteFriend,
+            onDismiss = onDismissInviteDialog
+        )
+    }
+
+    if (uiState.showSettings && group != null) {
+        GroupSettingsDialog(
+            requireAdminApproval = group.requireAdminApproval,
+            isSaving = uiState.isSavingSettings,
+            onRequireAdminApprovalChange = onRequireAdminApprovalChange,
+            onDismiss = onDismissSettings
         )
     }
 }
 
-/** Your friends who aren't in the group yet, each with an Add button. Stays open to add several. */
+/**
+ * Your friends who aren't in the group yet, each with an Invite button (or the state of the
+ * invite you already sent). Stays open so you can invite several people.
+ */
 @Composable
-private fun AddFriendsDialog(
+private fun InviteFriendsDialog(
     friends: List<UserSummary>,
     hasAnyFriends: Boolean,
-    addingUid: String?,
-    @StringRes errorRes: Int?,
-    onAddFriend: (UserSummary) -> Unit,
+    needsApproval: Boolean,
+    pendingInviteTo: (String) -> GroupInvite?,
+    invitingUid: String?,
+    onInviteFriend: (UserSummary) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.group_add_friends)) },
+        title = { Text(stringResource(R.string.group_invite_friends)) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(
+                        if (needsApproval) R.string.group_invite_explainer_approval
+                        else R.string.group_invite_explainer
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
                 if (friends.isEmpty()) {
                     Text(
                         text = stringResource(
@@ -182,6 +226,7 @@ private fun AddFriendsDialog(
                 }
                 friends.forEachIndexed { index, friend ->
                     if (index > 0) HorizontalDivider()
+                    val pending = pendingInviteTo(friend.uid)
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                         headlineContent = {
@@ -192,30 +237,84 @@ private fun AddFriendsDialog(
                             )
                         },
                         trailingContent = {
-                            TextButton(
-                                onClick = { onAddFriend(friend) },
-                                enabled = addingUid == null,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                LoadingButtonContent(addingUid == friend.uid, stringResource(R.string.group_add))
+                            if (pending != null) {
+                                Text(
+                                    text = stringResource(
+                                        when (pending.status) {
+                                            InviteStatus.AWAITING_ADMIN -> R.string.group_invite_status_awaiting_admin
+                                            InviteStatus.AWAITING_INVITEE -> R.string.group_invite_status_invited
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = { onInviteFriend(friend) },
+                                    enabled = invitingUid == null,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    LoadingButtonContent(invitingUid == friend.uid, stringResource(R.string.group_invite))
+                                }
                             }
                         }
-                    )
-                }
-                if (errorRes != null) {
-                    Text(
-                        text = stringResource(errorRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, enabled = addingUid == null) {
+            TextButton(onClick = onDismiss, enabled = invitingUid == null) {
+                Text(stringResource(R.string.action_done))
+            }
+        }
+    )
+}
+
+/** Admin settings. The switch saves straight away. */
+@Composable
+private fun GroupSettingsDialog(
+    requireAdminApproval: Boolean,
+    isSaving: Boolean,
+    onRequireAdminApprovalChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.group_settings)) },
+        text = {
+            // The whole row toggles the switch: a large touch target and one TalkBack announcement.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = requireAdminApproval,
+                        enabled = !isSaving,
+                        role = Role.Switch,
+                        onValueChange = onRequireAdminApprovalChange
+                    )
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.group_setting_require_approval),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(
+                            if (requireAdminApproval) R.string.group_setting_require_approval_on
+                            else R.string.group_setting_require_approval_off
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = requireAdminApproval, onCheckedChange = null, enabled = !isSaving)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text(stringResource(R.string.action_done))
             }
         }
@@ -227,7 +326,7 @@ private fun GroupContent(
     uiState: GroupDetailUiState,
     group: Group,
     onEventClick: (Event) -> Unit,
-    onAddFriendsClick: () -> Unit
+    onInviteFriendsClick: () -> Unit
 ) {
     LazyColumn(
         // Extra bottom padding so the last row can scroll clear of the FAB.
@@ -263,10 +362,10 @@ private fun GroupContent(
         item(key = "members-header") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(modifier = Modifier.weight(1f)) { SectionHeader(R.string.groups_members) }
-                TextButton(onClick = onAddFriendsClick, modifier = Modifier.padding(top = 12.dp)) {
+                TextButton(onClick = onInviteFriendsClick, modifier = Modifier.padding(top = 12.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = null) // label says it
                     Text(
-                        text = stringResource(R.string.group_add_friends),
+                        text = stringResource(R.string.group_invite_friends),
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
@@ -357,10 +456,13 @@ private fun GroupDetailScreenPreview() {
                 onBackClick = {},
                 onNewEventClick = {},
                 onEventClick = {},
-                onAddFriendsClick = {},
-                onAddFriend = {},
-                onDismissAddDialog = {},
-                onAddedMessageShown = {}
+                onInviteFriendsClick = {},
+                onInviteFriend = {},
+                onDismissInviteDialog = {},
+                onSettingsClick = {},
+                onRequireAdminApprovalChange = {},
+                onDismissSettings = {},
+                onMessageShown = {}
             )
         }
     }

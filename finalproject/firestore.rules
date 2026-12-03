@@ -81,25 +81,28 @@ service cloud.firestore {
     }
 
     // ---------- groups/{groupId} ----------
-    // Every group is invite-only.
+    // Every group is invite-only (see groupInvites below).
     //       read = members only.
     //       create = any signed-in user, listed as owner, only admin and only member.
-    //       update = admins edit details; members add one of their friends at a time;
-    //                members except the owner remove only themselves.
+    //       update = admins edit details and settings; someone with an accepted-ready invite
+    //                adds only themselves; members except the owner remove only themselves.
     //       delete = owner only.
     function validGroupDetails(data) {
       return data.name is string
         && data.name.size() >= 1 && data.name.size() <= 40
-        && data.nameLower == data.name.lower();
+        && data.nameLower == data.name.lower()
+        // Admin setting; groups made before it existed don't have it.
+        && data.get('requireAdminApproval', false) is bool;
     }
 
     function changedOnly(fields) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
-    // The uid appended to memberIds by this update (arrayUnion adds to the end).
-    function addedMemberId() {
-      return request.resource.data.memberIds[request.resource.data.memberIds.size() - 1];
+    // You have an invite to this group that's past admin approval (if any was needed).
+    function hasInviteReady(groupId) {
+      return get(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid))
+        .data.status == 'awaitingInvitee';
     }
 
     match /groups/{groupId} {
@@ -107,7 +110,7 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(
-             ['name', 'nameLower', 'ownerId', 'adminIds', 'memberIds', 'createdAt'])
+             ['name', 'nameLower', 'requireAdminApproval', 'ownerId', 'adminIds', 'memberIds', 'createdAt'])
         && validGroupDetails(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.adminIds == [request.auth.uid]
@@ -115,17 +118,16 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       allow update: if signedIn() && (
-        // Admins edit the group's details (not who's in it).
+        // Admins edit the group's details and settings (not who's in it).
         (request.auth.uid in resource.data.adminIds
-          && changedOnly(['name', 'nameLower'])
+          && changedOnly(['name', 'nameLower', 'requireAdminApproval'])
           && validGroupDetails(request.resource.data))
-        // A member adds one of their friends who isn't in the group yet.
-        || (request.auth.uid in resource.data.memberIds
+        // Someone invited joins by adding only themselves. The app deletes the invite in
+        // the same batch; get() sees the invite as it was before the batch.
+        || (hasInviteReady(groupId)
+          && !(request.auth.uid in resource.data.memberIds)
           && changedOnly(['memberIds'])
-          && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-          && request.resource.data.memberIds == resource.data.memberIds.concat([addedMemberId()])
-          && !(addedMemberId() in resource.data.memberIds)
-          && areFriends(request.auth.uid, addedMemberId()))
+          && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]))
         // A member other than the owner leaves by removing only themselves.
         || (request.auth.uid in resource.data.memberIds
           && request.auth.uid != resource.data.ownerId
@@ -212,6 +214,44 @@ service cloud.firestore {
         && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
 
       // TODO: events/{eventId}/responses
+    }
+
+    // ---------- groupInvites/{groupId}_{inviteeId} ----------
+    // Nobody is put in a group without saying yes. A member invites a friend; if the group's
+    // requireAdminApproval is on and the inviter isn't an admin, the invite starts as
+    // 'awaitingAdmin' until an admin approves it; then it's 'awaitingInvitee' until the invited
+    // person joins (see groups update) or declines.
+    //   read / delete = the invited person, whoever sent it, or a group admin.
+    //   create = a member inviting one of their friends who isn't in the group yet.
+    //   update = an admin approving ('awaitingAdmin' -> 'awaitingInvitee'), nothing else.
+    match /groupInvites/{inviteId} {
+      allow read, delete: if signedIn()
+        && (request.auth.uid == resource.data.inviteeId
+          || request.auth.uid == resource.data.inviterId
+          || isGroupAdmin(resource.data.groupId));
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['groupId', 'groupName', 'inviteeId', 'inviterId', 'status', 'createdAt'])
+        && request.resource.data.groupId is string
+        && request.resource.data.inviteeId is string
+        && inviteId == request.resource.data.groupId + '_' + request.resource.data.inviteeId
+        && request.resource.data.inviterId == request.auth.uid
+        && isGroupMember(request.resource.data.groupId)
+        && !(request.resource.data.inviteeId in groupData(request.resource.data.groupId).memberIds)
+        && request.resource.data.groupName == groupData(request.resource.data.groupId).name
+        && areFriends(request.auth.uid, request.resource.data.inviteeId)
+        && (request.resource.data.status == 'awaitingAdmin'
+          || (request.resource.data.status == 'awaitingInvitee'
+            && (isGroupAdmin(request.resource.data.groupId)
+              || groupData(request.resource.data.groupId).get('requireAdminApproval', false) == false)))
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn()
+        && isGroupAdmin(resource.data.groupId)
+        && resource.data.status == 'awaitingAdmin'
+        && request.resource.data.status == 'awaitingInvitee'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
     }
   }
 }
