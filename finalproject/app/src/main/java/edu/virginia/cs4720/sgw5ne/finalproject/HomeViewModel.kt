@@ -28,8 +28,9 @@ data class HomeUiState(
 )
 
 /**
- * Home's "Upcoming Events": every upcoming event in every group you belong to,
- * plus your own personal events, soonest first. All live.
+ * Home's "Upcoming Events": every event that hasn't ended in every group you belong to,
+ * plus your own personal events, soonest first. All live; events drop off within a minute
+ * of ending. Past events stay on the group's page and on your calendar.
  */
 class HomeViewModel : ViewModel() {
 
@@ -41,9 +42,14 @@ class HomeViewModel : ViewModel() {
 
     init {
         viewModelScope.launch {
-            combine(eventRepository.observeMySchedule(), groupEvents()) { mine, fromGroups ->
+            combine(
+                eventRepository.observeMySchedule(),
+                groupEvents(),
+                EventRepository.minuteTicker()
+            ) { mine, fromGroups, now ->
                 (mine + fromGroups)
                     .distinctBy { it.id } // a group event you're going to appears in both lists
+                    .filterNot { it.hasEnded(now) }
                     .sortedBy { it.startMillis }
             }
                 .catch { e -> _uiState.update { it.copy(isLoading = false, errorRes = firebaseErrorMessage(e)) } }

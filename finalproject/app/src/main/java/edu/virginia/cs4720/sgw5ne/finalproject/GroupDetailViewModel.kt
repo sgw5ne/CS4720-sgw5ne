@@ -20,10 +20,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.ZoneId
 
 data class GroupMember(
     val uid: String,
@@ -114,11 +113,10 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
         viewModelScope.launch {
             eventRepository.observeGroupEvents(groupId, upcomingOnly = false)
+                .combine(EventRepository.minuteTicker()) { all, now -> all.partition { !it.hasEnded(now) } }
                 .catch { e -> _uiState.update { it.copy(errorRes = firebaseErrorMessage(e)) } }
-                .collect { all ->
-                    // Same cut-off as Home: an event counts as upcoming for the whole day it's on.
-                    val startOfToday = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    val (upcoming, past) = all.partition { it.startMillis >= startOfToday }
+                .collect { (upcoming, past) ->
+                    // Same cut-off as Home: an event moves to Past once it has ended.
                     _uiState.update { it.copy(events = upcoming, pastEvents = past.sortedByDescending { e -> e.startMillis }) }
                 }
         }

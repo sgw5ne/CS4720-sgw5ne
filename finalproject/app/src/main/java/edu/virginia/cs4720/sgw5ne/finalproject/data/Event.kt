@@ -41,4 +41,7 @@ data class Event(
     val ownerName: String = "",
     /** Personal events: groups its category shares it with. */
     val sharedGroupIds: List<String> = emptyList(),
-)
+) {
+    /** Over: its end time has passed (an event without an end time is over once it starts). */
+    fun hasEnded(now: Long = System.currentTimeMillis()) = maxOf(endMillis, startMillis) <= now
+}

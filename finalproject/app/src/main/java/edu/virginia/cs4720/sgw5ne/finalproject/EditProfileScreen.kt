@@ -18,7 +18,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,9 +54,11 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
 
 /**
- * Edit your profile: picture (saved as soon as you pick one), display name, pronouns and bio
- * (saved with Save). Your username is changed separately, from the Profile menu.
+ * Edit your profile: picture (from your photos or taken with the in-app camera; saved as soon as
+ * you choose one), display name, pronouns and bio (saved with Save). Your username is changed
+ * separately, from the Profile menu.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileScreen(
     uiState: EditProfileUiState,
@@ -68,9 +77,12 @@ fun EditProfileScreen(
             onMessageShown()
         }
     }
+    val context = LocalContext.current
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPhotoPicked(uri)
     }
+    var photoSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize().imePadding()) {
         Column(
@@ -105,9 +117,7 @@ fun EditProfileScreen(
                 else -> EditProfileForm(
                     profile = profile,
                     uiState = uiState,
-                    onPickPhoto = {
-                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
+                    onPickPhoto = { photoSheetOpen = true },
                     onRemovePhoto = onRemovePhoto,
                     onSave = onSave
                 )
@@ -115,6 +125,36 @@ fun EditProfileScreen(
         }
         SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
+
+    // Where the new picture comes from: your photos, or the in-app camera.
+    if (photoSheetOpen) {
+        ModalBottomSheet(onDismissRequest = { photoSheetOpen = false }) {
+            Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+                PhotoSourceOption(R.string.event_media_from_photos) {
+                    photoSheetOpen = false
+                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (MediaCapture.hasCamera(context)) {
+                    PhotoSourceOption(R.string.event_media_take_photo) { photoSheetOpen = false; cameraOpen = true }
+                }
+            }
+        }
+    }
+    if (cameraOpen) {
+        InAppCamera(
+            onCaptured = { uri -> cameraOpen = false; onPhotoPicked(uri) },
+            onDismiss = { cameraOpen = false },
+            startWithFront = true
+        )
+    }
+}
+
+@Composable
+private fun PhotoSourceOption(labelRes: Int, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(labelRes)) },
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+    )
 }
 
 @Composable

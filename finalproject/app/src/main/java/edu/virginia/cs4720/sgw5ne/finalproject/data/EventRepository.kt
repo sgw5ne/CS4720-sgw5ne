@@ -8,10 +8,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -37,7 +38,7 @@ class EventRepository(
     private val events get() = db.collection(EVENTS)
     private val uid get() = auth.currentUser?.uid
 
-    /** Upcoming events the current user is going to (personal and group). */
+    /** Events the current user is going to (personal and group) that haven't ended yet. */
     fun observeMySchedule(): Flow<List<Event>> =
         observe(uid?.let { events.whereArrayContains("memberIds", it) }, upcomingOnly = true)
 
@@ -46,8 +47,8 @@ class EventRepository(
         observe(uid?.let { events.whereArrayContains("memberIds", it) }, upcomingOnly = false)
 
     /**
-     * Events in one group, whether or not the current user is going: upcoming ones only,
-     * or with [upcomingOnly] false, past ones too.
+     * Events in one group, whether or not the current user is going: ones that haven't ended
+     * yet, or with [upcomingOnly] false, past ones too.
      */
     fun observeGroupEvents(groupId: String, upcomingOnly: Boolean = true): Flow<List<Event>> =
         observe(events.whereEqualTo("groupId", groupId), upcomingOnly)
@@ -189,7 +190,9 @@ class EventRepository(
         db.collection(GroupRepository.GROUPS).document(groupId).collection(SHARED_EVENTS).document(eventId)
 
     /**
-     * Live events matching [query], soonest first ([upcomingOnly]: today onward).
+     * Live events matching [query], soonest first ([upcomingOnly]: only ones that haven't ended).
+     * The cut-off is checked when Firestore sends an update; screens that stay open use
+     * [hasEnded] with [minuteTicker] to drop events as they end.
      * Filtering and sorting happen here rather than in the query, so Firestore doesn't
      * need composite indexes.
      */
@@ -204,10 +207,10 @@ class EventRepository(
                 close(error)
                 return@addSnapshotListener
             }
-            val startOfToday = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val now = System.currentTimeMillis()
             val result = snapshot?.documents.orEmpty()
                 .mapNotNull { eventFrom(it, uid) }
-                .filter { !upcomingOnly || it.startMillis >= startOfToday }
+                .filter { !upcomingOnly || !it.hasEnded(now) }
                 .sortedBy { it.startMillis }
             trySend(result)
         }
@@ -215,6 +218,14 @@ class EventRepository(
     }
 
     companion object {
+        /** Emits the time now, then again every minute, so lists can drop events as they end. */
+        fun minuteTicker(): Flow<Long> = flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(60_000)
+            }
+        }
+
         const val EVENTS = "events"
         /** groups/{groupId}/sharedEvents/{eventId}: copies of personal events shared with a group. */
         const val SHARED_EVENTS = "sharedEvents"
