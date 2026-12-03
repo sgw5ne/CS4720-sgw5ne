@@ -67,7 +67,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                events.isEmpty() -> EmptyEvents(modifier = Modifier.fillMaxSize())
+                events.isEmpty() -> EmptyEvents(onlyGoing = uiState.onlyGoing, modifier = Modifier.fillMaxSize())
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -150,7 +150,7 @@ private fun DateTimeChip(text: String) {
 }
 
 @Composable
-private fun EmptyEvents(modifier: Modifier = Modifier) {
+private fun EmptyEvents(onlyGoing: Boolean, modifier: Modifier = Modifier) {
     Box(contentAlignment = Alignment.Center, modifier = modifier.padding(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -160,7 +160,7 @@ private fun EmptyEvents(modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.home_empty_body),
+                text = stringResource(if (onlyGoing) R.string.home_empty_body_going else R.string.home_empty_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

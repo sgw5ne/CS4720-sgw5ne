@@ -75,6 +75,7 @@ fun ProfileScreen(
     onSaveUsername: (String) -> Unit = {},
     onDismissUsername: () -> Unit = {},
     onEditProfileClick: () -> Unit = {},
+    onAppSettingsClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {},
     onConfirmDeleteAccount: (password: String) -> Unit = {},
     onDismissDeleteAccount: () -> Unit = {},
@@ -169,6 +170,13 @@ fun ProfileScreen(
                             onClick = {
                                 menuOpen = false
                                 onChangeUsernameClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.settings_title)) },
+                            onClick = {
+                                menuOpen = false
+                                onAppSettingsClick()
                             }
                         )
                         DropdownMenuItem(

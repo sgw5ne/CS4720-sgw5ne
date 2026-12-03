@@ -57,6 +57,21 @@
     <string name="home_event_group_at_location">%1$s @ %2$s</string>
     <string name="home_empty_title">No upcoming events</string>
     <string name="home_empty_body">Events from your groups will show up here.</string>
+    <string name="home_empty_body_going">Events you\'re going to will show up here. To see every event from your groups, change Home shows in Settings.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_note">Saved on this device.</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">Use device setting</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_week_start">Week starts on</string>
+    <string name="settings_week_start_locale">Region default (%1$s)</string>
+    <string name="settings_week_start_sunday">Sunday</string>
+    <string name="settings_week_start_monday">Monday</string>
+    <string name="settings_home_events">Home shows</string>
+    <string name="settings_home_events_all">All upcoming events in my groups</string>
+    <string name="settings_home_events_going">Only events I\'m going to</string>
+    <string name="settings_reset">Reset to defaults</string>
 
     <!-- Profile -->
     <string name="profile_handle">\@%1$s</string>

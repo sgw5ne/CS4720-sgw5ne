@@ -1,5 +1,6 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,6 +43,7 @@ object Routes {
     const val CHAT = "chat/{${ChatViewModel.ARG_KIND}}/{${ChatViewModel.ARG_ID}}"
     const val MESSAGE_REQUESTS = "message_requests"
     const val EDIT_PROFILE = "edit_profile"
+    const val SETTINGS = "settings"
     const val GROUP_AVAILABILITY = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}/availability"
     const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
 
@@ -196,6 +198,7 @@ fun AppNavHost(
                 onSaveUsername = viewModel::changeUsername,
                 onDismissUsername = viewModel::dismissUsernameEditor,
                 onEditProfileClick = { navController.navigate(Routes.EDIT_PROFILE) },
+                onAppSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onDeleteAccountClick = viewModel::confirmDeleteAccount,
                 onConfirmDeleteAccount = viewModel::deleteAccount,
                 onDismissDeleteAccount = viewModel::dismissDeleteAccount
@@ -210,6 +213,18 @@ fun AppNavHost(
             }
         }
 
+        composable(Routes.SETTINGS) {
+            val viewModel: SettingsViewModel = viewModel()
+            val settings by viewModel.settings.collectAsState()
+            SettingsScreen(
+                settings = settings ?: UserSettings(),
+                onBackClick = { navController.popBackStack() },
+                onThemeChange = viewModel::setTheme,
+                onWeekStartChange = viewModel::setWeekStart,
+                onHomeEventsChange = viewModel::setHomeEvents,
+                onReset = viewModel::reset
+            )
+        }
         composable(Routes.EDIT_PROFILE) {
             val viewModel: EditProfileViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()

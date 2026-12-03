@@ -59,7 +59,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
-import java.time.temporal.WeekFields
 import java.util.Locale
 
 /**
@@ -214,8 +213,10 @@ private fun MonthGrid(
     onTodayClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Settings → Week starts on (the region's usual day unless changed).
+    val weekStart = LocalUserSettings.current.weekStart
     val locale = Locale.getDefault()
-    val firstDayOfWeek = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
+    val firstDayOfWeek = remember(weekStart, locale) { weekStart.firstDay(locale) }
     val today = LocalDate.now()
 
     Surface(

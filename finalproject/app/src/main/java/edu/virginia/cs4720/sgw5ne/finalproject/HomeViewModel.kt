@@ -1,11 +1,14 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import android.app.Application
 import androidx.annotation.StringRes
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.HomeEvents
+import edu.virginia.cs4720.sgw5ne.finalproject.data.SettingsRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -25,17 +28,21 @@ data class HomeUiState(
     val events: List<Event> = emptyList(),
     val isLoading: Boolean = true,
     @StringRes val errorRes: Int? = null,
+    /** Settings → Home shows: only events you're going to. */
+    val onlyGoing: Boolean = false,
 )
 
 /**
  * Home's "Upcoming Events": every event that hasn't ended in every group you belong to,
  * plus your own personal events, soonest first. All live; events drop off within a minute
- * of ending. Past events stay on the group's page and on your calendar.
+ * of ending. Past events stay on the group's page and on your calendar. With Settings → Home
+ * shows → "Only events I'm going to", events you haven't joined are left out.
  */
-class HomeViewModel : ViewModel() {
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val groupRepository = GroupRepository()
     private val eventRepository = EventRepository()
+    private val settingsRepository = SettingsRepository(application)
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -45,15 +52,20 @@ class HomeViewModel : ViewModel() {
             combine(
                 eventRepository.observeMySchedule(),
                 groupEvents(),
-                EventRepository.minuteTicker()
-            ) { mine, fromGroups, now ->
-                (mine + fromGroups)
+                EventRepository.minuteTicker(),
+                settingsRepository.settings.map { it.homeEvents == HomeEvents.GOING }.distinctUntilChanged()
+            ) { mine, fromGroups, now, onlyGoing ->
+                val events = (mine + fromGroups)
                     .distinctBy { it.id } // a group event you're going to appears in both lists
                     .filterNot { it.hasEnded(now) }
+                    .filter { !onlyGoing || it.isGoing || it.isPersonal }
                     .sortedBy { it.startMillis }
+                events to onlyGoing
             }
                 .catch { e -> _uiState.update { it.copy(isLoading = false, errorRes = firebaseErrorMessage(e)) } }
-                .collect { events -> _uiState.update { it.copy(events = events, isLoading = false, errorRes = null) } }
+                .collect { (events, onlyGoing) ->
+                    _uiState.update { it.copy(events = events, isLoading = false, errorRes = null, onlyGoing = onlyGoing) }
+                }
         }
     }
 
