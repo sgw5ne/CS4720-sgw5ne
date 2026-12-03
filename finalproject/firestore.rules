@@ -241,7 +241,6 @@ service cloud.firestore {
         && (
           // Personal event: no group.
           (request.resource.data.groupId == null && request.resource.data.get('groupName', null) == null)
-          // Group event: only a member of that group can add one.
           // Group event: only a member of that group can add one. Categories are for personal events.
           || (request.resource.data.groupId is string
             && isGroupMember(request.resource.data.groupId)
@@ -275,7 +274,39 @@ service cloud.firestore {
       allow delete: if signedIn()
         && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
 
-      // TODO: events/{eventId}/responses
+      // ---------- events/{eventId}/media/{mediaId} ----------
+      // Photos and videos on a group event; the files are in Storage (see storage.rules).
+      //   read / create = members of the event's group (create: as yourself, describing your file).
+      //   delete = whoever uploaded it, the event's organizer, or a group admin.
+      //   No updates.
+      match /media/{mediaId} {
+        function eventData() {
+          return get(/databases/$(database)/documents/events/$(eventId)).data;
+        }
+        function eventGroupId() {
+          return eventData().get('groupId', null);
+        }
+
+        allow read: if signedIn() && isGroupMember(eventGroupId());
+
+        allow create: if signedIn()
+          && isGroupMember(eventGroupId())
+          && request.resource.data.keys().hasOnly(
+               ['uploaderId', 'type', 'storagePath', 'url', 'thumbPath', 'thumbUrl', 'createdAt'])
+          && request.resource.data.uploaderId == request.auth.uid
+          && request.resource.data.type in ['image', 'video']
+          && request.resource.data.storagePath == 'eventMedia/' + eventId + '/' + mediaId
+          && request.resource.data.url is string
+          && (request.resource.data.get('thumbPath', null) == null
+            || request.resource.data.thumbPath == 'eventMedia/' + eventId + '/' + mediaId + '_thumb.jpg')
+          && (request.resource.data.get('thumbUrl', null) == null || request.resource.data.thumbUrl is string)
+          && request.resource.data.createdAt == request.time;
+
+        allow delete: if signedIn()
+          && (resource.data.uploaderId == request.auth.uid
+            || eventData().proposerId == request.auth.uid
+            || isGroupAdmin(eventGroupId()));
+      }
     }
 
     // ---------- groupInvites/{groupId}_{inviteeId} ----------

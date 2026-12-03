@@ -122,9 +122,15 @@ class EventRepository(
     /** Deletes the event and the copies of it shared to groups. */
     suspend fun delete(eventId: String) {
         val ref = events.document(eventId)
+        val snapshot = ref.get().await()
         @Suppress("UNCHECKED_CAST")
-        val sharedGroupIds = ref.get().await().get("sharedGroupIds") as? List<String> ?: emptyList()
+        val sharedGroupIds = snapshot.get("sharedGroupIds") as? List<String> ?: emptyList()
+        // Group events can have photos and videos: remove the files first (the rules check the
+        // event to allow it), then their listings go in the batch with the event.
+        val mediaDocs = if (snapshot.getString("groupId") != null) EventMediaRepository(auth, db).deleteAllFiles(eventId)
+        else emptyList()
         val batch = db.batch()
+        mediaDocs.forEach { batch.delete(it) }
         sharedGroupIds.forEach { batch.delete(sharedEventRef(it, eventId)) }
         batch.delete(ref)
         batch.commit().await()

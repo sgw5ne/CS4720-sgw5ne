@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Firebase Storage rules. Publish in the Firebase console (Storage -> Rules), like firestore.rules.
+// The first publish asks to let Storage read Firestore: allow it, since these rules check
+// group membership there.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function eventData(eventId) {
+      return firestore.get(/databases/(default)/documents/events/$(eventId)).data;
+    }
+
+    // Personal events have no group, so nobody can attach media to them.
+    function isMemberOfEventGroup(eventId) {
+      let groupId = eventData(eventId).get('groupId', null);
+      return groupId != null
+        && request.auth.uid in firestore.get(/databases/(default)/documents/groups/$(groupId)).data.memberIds;
+    }
+
+    function isAdminOfEventGroup(eventId) {
+      let groupId = eventData(eventId).get('groupId', null);
+      return groupId != null
+        && request.auth.uid in firestore.get(/databases/(default)/documents/groups/$(groupId)).data.adminIds;
+    }
+
+    // eventMedia/{eventId}/{mediaId} (the photo or video) and {mediaId}_thumb.jpg (a video's
+    // preview frame). Listed in Firestore at events/{eventId}/media/{mediaId}.
+    //   read   = members of the event's group.
+    //   create = a member, tagged as the uploader; photos up to 20 MB, videos up to 200 MB
+    //            (keep in step with EventMediaRepository).
+    //   delete = whoever uploaded it, the event's organizer, or a group admin.
+    //   No overwriting.
+    match /eventMedia/{eventId}/{fileName} {
+      allow read: if signedIn() && isMemberOfEventGroup(eventId);
+
+      allow create: if signedIn()
+        && isMemberOfEventGroup(eventId)
+        && request.resource.metadata.uploaderId == request.auth.uid
+        && ((request.resource.contentType.matches('image/.*') && request.resource.size < 20 * 1024 * 1024)
+          || (request.resource.contentType.matches('video/.*') && request.resource.size < 200 * 1024 * 1024));
+
+      allow delete: if signedIn()
+        && (resource.metadata.uploaderId == request.auth.uid
+          || eventData(eventId).proposerId == request.auth.uid
+          || isAdminOfEventGroup(eventId));
+    }
+  }
+}

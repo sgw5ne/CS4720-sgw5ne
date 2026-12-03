@@ -283,7 +283,10 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onJoinClick = viewModel::join,
                 onLeaveClick = viewModel::leave,
-                onDeleteClick = viewModel::delete
+                onDeleteClick = viewModel::delete,
+                onUploadMedia = viewModel::upload,
+                onDeleteMedia = viewModel::deleteMedia,
+                onMediaMessageShown = viewModel::mediaMessageShown
             )
         }
     }

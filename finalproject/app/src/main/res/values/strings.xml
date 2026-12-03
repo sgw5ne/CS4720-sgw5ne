@@ -34,6 +34,7 @@
     <string name="error_network">No internet connection. Try again.</string>
     <string name="error_permission">The server refused this request.</string>
     <string name="error_generic">Something went wrong. Try again.</string>
+    <string name="error_storage_full">There\'s no storage space left for uploads.</string>
 
     <!-- Log In -->
     <string name="login_reset_sent">If an account exists for that email, a reset link is on its way.</string>
@@ -203,6 +204,29 @@
     <string name="event_detail_going">Going</string>
     <string name="event_join">Join event</string>
     <string name="event_join_note">It\'ll show up on your Profile schedule.</string>
+
+    <!-- Event photos and videos -->
+    <string name="event_media_title">Photos &amp; videos</string>
+    <string name="event_media_add">Add</string>
+    <string name="event_media_from_photos">Choose from photos</string>
+    <string name="event_media_take_photo">Take a photo</string>
+    <string name="event_media_record_video">Record a video</string>
+    <string name="event_media_empty">Nothing shared yet. Add photos or videos for everyone in the group to see.</string>
+    <string name="event_media_uploading">Uploading %1$d of %2$d…</string>
+    <string name="event_media_keep_open">Keep this screen open until it\'s done.</string>
+    <string name="event_media_uploaded">Shared with the group</string>
+    <string name="event_media_too_large">That file is too big. Photos can be up to 20 MB and videos up to 200 MB.</string>
+    <string name="event_media_unsupported">Only photos and videos can be shared.</string>
+    <string name="event_media_no_camera_app">No camera app is available on this device.</string>
+    <string name="event_media_open">Open</string>
+    <string name="event_media_photo_by">Photo from %1$s</string>
+    <string name="event_media_video_by">Video from %1$s</string>
+    <string name="event_media_someone">Group member</string>
+    <string name="event_media_close">Close</string>
+    <string name="event_media_delete">Delete</string>
+    <string name="event_media_delete_photo">Delete this photo?</string>
+    <string name="event_media_delete_video">Delete this video?</string>
+    <string name="event_media_delete_body">It will be removed for everyone in the group.</string>
     <string name="event_leave">Leave event</string>
     <string name="event_you_are_going">You\'re going to this event.</string>
     <string name="event_you_organize">You\'re organizing this event.</string>

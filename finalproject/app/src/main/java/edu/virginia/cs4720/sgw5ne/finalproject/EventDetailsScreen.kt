@@ -1,5 +1,7 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import android.net.Uri
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +30,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
+import edu.virginia.cs4720.sgw5ne.finalproject.data.EventMedia
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
@@ -56,9 +61,20 @@ fun EventDetailsScreen(
     onJoinClick: () -> Unit,
     onLeaveClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onUploadMedia: (List<Uri>) -> Unit,
+    onDeleteMedia: (EventMedia) -> Unit,
+    onMediaMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val event = uiState.event
+    val context = LocalContext.current
+    val mediaMessage = uiState.mediaMessageRes?.let { stringResource(it) }
+    LaunchedEffect(mediaMessage) {
+        if (mediaMessage != null) {
+            Toast.makeText(context, mediaMessage, Toast.LENGTH_SHORT).show()
+            onMediaMessageShown()
+        }
+    }
 
     Column(
         modifier = modifier
@@ -89,7 +105,9 @@ fun EventDetailsScreen(
                     event = event,
                     onJoinClick = onJoinClick,
                     onLeaveClick = onLeaveClick,
-                    onDeleteClick = onDeleteClick
+                    onDeleteClick = onDeleteClick,
+                    onUploadMedia = onUploadMedia,
+                    onDeleteMedia = onDeleteMedia
                 )
             }
         }
@@ -102,7 +120,9 @@ private fun EventDetailsContent(
     event: Event,
     onJoinClick: () -> Unit,
     onLeaveClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    onUploadMedia: (List<Uri>) -> Unit,
+    onDeleteMedia: (EventMedia) -> Unit
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
@@ -200,6 +220,16 @@ private fun EventDetailsContent(
                 Note(R.string.event_join_note)
             }
         }
+
+        // Group events collect the group's photos and videos.
+        if (event.groupId != null) {
+            EventMediaSection(
+                uiState = uiState,
+                onUpload = onUploadMedia,
+                onDeleteMedia = onDeleteMedia,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
     }
 
     if (confirmDelete) {
@@ -271,9 +301,10 @@ private fun EventDetailsScreenPreview() {
                         "1", "Board game night", "Fun Group 1", "Campus Library, Room 2",
                         "Tuesday, Oct 26", "3:30 PM", "4:45 PM", groupId = "g1", goingCount = 4
                     ),
-                    isLoading = false
+                    isLoading = false, isMediaLoading = false
                 ),
-                onBackClick = {}, onJoinClick = {}, onLeaveClick = {}, onDeleteClick = {}
+                onBackClick = {}, onJoinClick = {}, onLeaveClick = {}, onDeleteClick = {},
+                onUploadMedia = {}, onDeleteMedia = {}, onMediaMessageShown = {}
             )
         }
     }
@@ -290,9 +321,10 @@ private fun EventDetailsOrganizerDarkPreview() {
                         "1", "Dentist", "", "Elm St. Dental", "Tuesday, Oct 26", "9:00 AM", "10:00 AM",
                         isPersonal = true, goingCount = 1, isGoing = true, isOrganizer = true
                     ),
-                    isLoading = false
+                    isLoading = false, isMediaLoading = false
                 ),
-                onBackClick = {}, onJoinClick = {}, onLeaveClick = {}, onDeleteClick = {}
+                onBackClick = {}, onJoinClick = {}, onLeaveClick = {}, onDeleteClick = {},
+                onUploadMedia = {}, onDeleteMedia = {}, onMediaMessageShown = {}
             )
         }
     }
