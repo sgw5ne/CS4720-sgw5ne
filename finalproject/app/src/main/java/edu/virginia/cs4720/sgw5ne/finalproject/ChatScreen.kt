@@ -14,6 +14,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,7 +25,19 @@ import androidx.compose.foundation.background
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,7 +90,8 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatMessage
  * A chat: messages oldest to newest (newest at the bottom), and a box to write. Direct chats with
  * people you aren't friends with go through message requests (see [DirectState]).
  * Tapping the title opens the group or the person's profile. Photos (from the library or the
- * in-app camera) can be attached in group chats and accepted direct chats.
+ * in-app camera) can be attached, and voice notes recorded, in group chats and accepted direct
+ * chats. The microphone permission is asked for the first time you tap the mic.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,8 +105,31 @@ fun ChatScreen(
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
     onSendMedia: (Uri, String) -> Boolean = { _, _ -> false },
+    onStartVoice: () -> Unit = {},
+    onStopVoice: (send: Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
+    // Microphone permission: asked when you tap the mic. After a "no", a dialog explains; if
+    // Android won't ask again ("don't ask again", or denied twice), it points to Settings instead.
+    var micDeniedDialog by rememberSaveable { mutableStateOf(false) }
+    var micBlocked by rememberSaveable { mutableStateOf(false) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            onStartVoice()
+        } else {
+            micBlocked = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            micDeniedDialog = true
+        }
+    }
+    fun recordVoice() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) onStartVoice() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    // Leaving the chat stops any voice note that's playing.
+    DisposableEffect(Unit) { onDispose { VoicePlayback.stop() } }
     // A picked or just-taken photo waiting to be sent with the next message.
     var attachment by rememberSaveable { mutableStateOf<String?>(null) }
     var attachSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +247,7 @@ fun ChatScreen(
                     ) { LoadingButtonContent(uiState.isWorking, stringResource(R.string.chat_request_accept)) }
                 }
             } else if (uiState.loadErrorRes == null) {
-                if (uiState.isSendingPhoto) {
+                if (uiState.isSending) {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Text(
                             stringResource(R.string.chat_sending_media),
@@ -224,12 +261,19 @@ fun ChatScreen(
                 if (pending != null) {
                     AttachmentPreview(uri = Uri.parse(pending), onRemove = { attachment = null })
                 }
-                Row(
+                val recordingMillis = uiState.recordingMillis
+                if (recordingMillis != null) {
+                    RecordingBar(
+                        millis = recordingMillis,
+                        onDiscard = { onStopVoice(false) },
+                        onSend = { onStopVoice(true) }
+                    )
+                } else Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)
                 ) {
                     if (uiState.canAttach) {
-                        IconButton(onClick = { attachSheetOpen = true }, enabled = !uiState.isSendingPhoto) {
+                        IconButton(onClick = { attachSheetOpen = true }, enabled = !uiState.isSending) {
                             Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.chat_attach))
                         }
                     } else {
@@ -245,7 +289,12 @@ fun ChatScreen(
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
+                    if (uiState.canAttach && pending == null && draft.isBlank()) {
+                        // Nothing typed: the mic takes the send button's place.
+                        IconButton(onClick = ::recordVoice, enabled = !uiState.isSending) {
+                            Icon(MicIcon, contentDescription = stringResource(R.string.chat_record_voice))
+                        }
+                    } else IconButton(
                         onClick = {
                             if (pending != null) {
                                 if (onSendMedia(Uri.parse(pending), draft)) {
@@ -256,7 +305,7 @@ fun ChatScreen(
                                 draft = ""
                             }
                         },
-                        enabled = if (pending != null) !uiState.isSendingPhoto else draft.isNotBlank()
+                        enabled = if (pending != null) !uiState.isSending else draft.isNotBlank()
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
                     }
@@ -285,9 +334,71 @@ fun ChatScreen(
             onDismiss = { cameraOpen = false }
         )
     }
+    if (micDeniedDialog) {
+        AlertDialog(
+            onDismissRequest = { micDeniedDialog = false },
+            title = { Text(stringResource(R.string.chat_mic_permission_title)) },
+            text = { Text(stringResource(R.string.chat_mic_permission_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    micDeniedDialog = false
+                    if (micBlocked) {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } else {
+                        micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }) {
+                    Text(stringResource(if (micBlocked) R.string.chat_mic_open_settings else R.string.chat_mic_try_again))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { micDeniedDialog = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
     // Look the message up each time, so the viewer closes if it disappears.
     uiState.messages.firstOrNull { it.id == viewingId }?.media?.let { media ->
         ChatMediaViewer(media = media, onDismiss = { viewingId = null })
+    }
+}
+
+/** Shown in place of the text box while recording: discard, a running timer, and send. */
+@Composable
+private fun RecordingBar(millis: Long, onDiscard: () -> Unit, onSend: () -> Unit) {
+    val label = stringResource(R.string.chat_voice_recording, formatDuration(millis))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)
+    ) {
+        IconButton(onClick = onDiscard) {
+            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_voice_discard))
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+        IconButton(onClick = onSend) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_voice_send))
+        }
     }
 }
 
@@ -418,6 +529,7 @@ private fun MessageBubble(
                         )
                     }
                 }
+                message.voice?.let { voice -> VoiceNoteContent(voice) }
                 if (message.text.isNotBlank()) {
                     Text(
                         text = message.text,

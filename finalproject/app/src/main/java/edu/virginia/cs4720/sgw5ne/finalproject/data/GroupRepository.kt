@@ -131,7 +131,7 @@ class GroupRepository(
 
     /**
      * Owner: deletes the group and everything in it. Its events go first (with their photos),
-     * then its invites, chat (with its photos), shared calendars and availability, and the group itself
+     * then its invites, chat (with its photos and voice notes), shared calendars and availability, and the group itself
      * last, because the rules check the group to allow each of the earlier deletes.
      */
     suspend fun deleteGroup(groupId: String) {
@@ -142,7 +142,8 @@ class GroupRepository(
         val invites = db.collection(GroupInviteRepository.GROUP_INVITES).whereEqualTo("groupId", groupId)
             .get().await().documents
         val inside = listOf(
-            ChatRepository.MESSAGES, ChatRepository.PHOTOS, AvailabilityRepository.AVAILABILITY, EventRepository.SHARED_EVENTS
+            ChatRepository.MESSAGES, ChatRepository.PHOTOS, ChatRepository.AUDIO,
+            AvailabilityRepository.AVAILABILITY, EventRepository.SHARED_EVENTS
         ).flatMap { group.collection(it).get().await().documents }
         (invites + inside).map { it.reference }.chunked(450).forEach { chunk ->
             db.batch().apply { chunk.forEach { delete(it) } }.commit().await()

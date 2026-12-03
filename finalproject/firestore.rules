@@ -195,18 +195,35 @@ service cloud.firestore {
         && data.lastAt == request.time;
     }
 
-    // A chat message: text (1-1000 characters), or a photo with an optional caption. A photo
-    // message carries a small preview ("thumb"); the full photo is written with it, in the same
-    // batch, at photoPath (the chat's messagePhotos/{messageId}).
-    function validChatMessage(data, photoPath) {
-      return data.keys().hasOnly(['senderId', 'text', 'createdAt', 'type', 'thumb'])
+    // A chat message: text (1-1000 characters), a photo with an optional caption, or a voice
+    // note. A photo message carries a small preview ("thumb"); the full photo is written with
+    // it, in the same batch, at photoPath (the chat's messagePhotos/{messageId}). A voice note
+    // has no text, its length (durationMs, up to 2 minutes), and its audio written with it at
+    // audioPath (the chat's messageAudio/{messageId}).
+    function validChatMessage(data, photoPath, audioPath) {
+      return data.keys().hasOnly(['senderId', 'text', 'createdAt', 'type', 'thumb', 'durationMs'])
         && data.senderId == request.auth.uid
         && data.text is string && data.text.size() <= 1000
         && data.createdAt == request.time
-        && ((data.get('type', null) == null && data.text.size() >= 1 && data.get('thumb', null) == null)
+        && ((data.get('type', null) == null && data.text.size() >= 1
+            && data.get('thumb', null) == null && data.get('durationMs', null) == null)
           || (data.get('type', null) == 'image'
             && data.thumb is bytes && data.thumb.size() <= 64 * 1024
-            && existsAfter(photoPath)));
+            && data.get('durationMs', null) == null
+            && existsAfter(photoPath))
+          || (data.get('type', null) == 'audio'
+            && data.text == ''
+            && data.get('thumb', null) == null
+            && data.durationMs is int && data.durationMs > 0 && data.durationMs <= 120000
+            && existsAfter(audioPath)));
+    }
+
+    // A voice note's audio (AAC): who sent it and the bytes, at most 700 KB.
+    function validAudio(data) {
+      return data.keys().hasOnly(['senderId', 'bytes'])
+        && data.senderId == request.auth.uid
+        && data.bytes is bytes
+        && data.bytes.size() <= 700 * 1024;
     }
 
     // A full photo (chat or event): who added it and the JPEG, at most 900 KB.
@@ -269,10 +286,11 @@ service cloud.firestore {
         allow create: if signedIn()
           && request.auth.uid in chatId.split('_')
           && validChatMessage(request.resource.data,
-               /databases/$(database)/documents/directChats/$(chatId)/messagePhotos/$(messageId))
+               /databases/$(database)/documents/directChats/$(chatId)/messagePhotos/$(messageId),
+               /databases/$(database)/documents/directChats/$(chatId)/messageAudio/$(messageId))
           && (getAfter(chatPath()).data.status == 'active'
             || getAfter(chatPath()).data.requesterId == request.auth.uid)
-          // Message requests are text only: photos once it's an active chat.
+          // Message requests are text only: photos and voice notes once it's an active chat.
           && (!hasMedia(request.resource.data) || getAfter(chatPath()).data.status == 'active');
       }
 
@@ -288,6 +306,19 @@ service cloud.firestore {
           && existsAfter(/databases/$(database)/documents/directChats/$(chatId)/messages/$(messageId));
 
         // Only to clear out a request that's being deleted.
+        allow delete: if signedIn()
+          && request.auth.uid in chatId.split('_')
+          && get(chatPath()).data.status == 'requested';
+      }
+
+      // Voice notes' audio in this chat (same ids as their messages). Same rules as photos.
+      match /messageAudio/{messageId} {
+        allow read: if signedIn() && request.auth.uid in chatId.split('_');
+        allow create: if signedIn()
+          && request.auth.uid in chatId.split('_')
+          && validAudio(request.resource.data)
+          && getAfter(/databases/$(database)/documents/directChats/$(chatId)).data.status == 'active'
+          && existsAfter(/databases/$(database)/documents/directChats/$(chatId)/messages/$(messageId));
         allow delete: if signedIn()
           && request.auth.uid in chatId.split('_')
           && get(chatPath()).data.status == 'requested';
@@ -407,7 +438,8 @@ service cloud.firestore {
         allow create: if signedIn()
           && isGroupMember(groupId)
           && validChatMessage(request.resource.data,
-               /databases/$(database)/documents/groups/$(groupId)/messagePhotos/$(messageId));
+               /databases/$(database)/documents/groups/$(groupId)/messagePhotos/$(messageId),
+               /databases/$(database)/documents/groups/$(groupId)/messageAudio/$(messageId));
         // Only when the owner deletes the whole group.
         allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
       }
@@ -419,6 +451,16 @@ service cloud.firestore {
         allow create: if signedIn()
           && isGroupMember(groupId)
           && validPhoto(request.resource.data, 'senderId')
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/messages/$(messageId));
+        allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
+      }
+
+      // Voice notes' audio in the group chat (same ids as their messages). Same rules as photos.
+      match /messageAudio/{messageId} {
+        allow read: if signedIn() && isGroupMember(groupId);
+        allow create: if signedIn()
+          && isGroupMember(groupId)
+          && validAudio(request.resource.data)
           && existsAfter(/databases/$(database)/documents/groups/$(groupId)/messages/$(messageId));
         allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
       }

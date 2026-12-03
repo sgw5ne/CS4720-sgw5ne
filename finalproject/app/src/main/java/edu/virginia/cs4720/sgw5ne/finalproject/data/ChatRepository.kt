@@ -18,7 +18,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Which chat: a group's chat, or a direct chat with one other person. */
 sealed interface ChatKey {
@@ -44,7 +47,12 @@ data class ChatMessage(
     val isPending: Boolean = false,
     /** A photo sent with it. */
     val media: ChatMedia? = null,
+    /** A voice note (instead of text). */
+    val voice: VoiceNote? = null,
 )
+
+/** A recorded voice note: how long it is, and where the audio is (see [PhotoStore.load]). */
+data class VoiceNote(val durationMs: Long, val audioPath: String)
 
 /** A photo in a chat message: a small preview, and where the full photo is (see [PhotoStore.load]). */
 class ChatMedia(val thumb: ByteArray, val photoPath: String) {
@@ -74,6 +82,8 @@ data class ChatSummary(
     val lastSenderName: String = "",
     /** The last message is a photo with no caption. */
     val lastIsPhoto: Boolean = false,
+    /** The last message is a voice note. */
+    val lastIsVoice: Boolean = false,
     val lastFromMe: Boolean = false,
     val lastMillis: Long? = null,
     val unread: Boolean = false,
@@ -149,6 +159,7 @@ class ChatRepository(
                     lastMessage = last?.text,
                     lastSenderName = last?.senderId?.let { names[it] }.orEmpty(),
                     lastIsPhoto = last?.media != null && last.text.isBlank(),
+                    lastIsVoice = last?.voice != null,
                     lastFromMe = last?.senderId == me,
                     lastMillis = last?.sentMillis,
                     unread = unread(key, last?.senderId, last?.sentMillis),
@@ -266,6 +277,33 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Sends the voice note recorded in [file] ([durationMs] long) to [key]. The audio is saved in
+     * the chat's messageAudio/{messageId}, written together with the message. Like photos, only in
+     * group chats and accepted direct chats. [preview] is what Messages shows for a direct chat.
+     * @throws MediaTooLargeException the recording is over [MAX_VOICE_BYTES]
+     */
+    suspend fun sendVoice(key: ChatKey, file: File, durationMs: Long, preview: String) {
+        val me = uid ?: error("Must be signed in")
+        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+        if (bytes.size > MAX_VOICE_BYTES) throw MediaTooLargeException()
+        val messages = when (key) {
+            is ChatKey.Group -> groupMessages(key.groupId)
+            is ChatKey.Direct -> directMessages(chatId(me, key.otherUid))
+        }
+        val message = messages.document()
+        val audioRef = messages.parent!!.collection(AUDIO).document(message.id)
+        val audioData = mapOf("senderId" to me, PhotoStore.BYTES to PhotoStore.blob(bytes))
+        val data = messageData(me, "") + mapOf("type" to TYPE_AUDIO, "durationMs" to durationMs)
+        when (key) {
+            is ChatKey.Group -> db.batch().apply {
+                set(audioRef, audioData)
+                set(message, data)
+            }.commit().await()
+            is ChatKey.Direct -> writeDirect(me, key.otherUid, message, data, preview, audioRef to audioData)
+        }
+    }
+
     private fun messageData(me: String, text: String): Map<String, Any> =
         mapOf("senderId" to me, "text" to text, "createdAt" to FieldValue.serverTimestamp())
 
@@ -365,6 +403,12 @@ class ChatRepository(
             sentMillis = sent?.toDate()?.time ?: System.currentTimeMillis(),
             isPending = doc.metadata.hasPendingWrites(),
             media = thumb?.let { ChatMedia(it, doc.reference.parent.parent!!.collection(PHOTOS).document(doc.id).path) },
+            voice = if (doc.getString("type") == TYPE_AUDIO) {
+                VoiceNote(
+                    durationMs = doc.getLong("durationMs") ?: 0L,
+                    audioPath = doc.reference.parent.parent!!.collection(AUDIO).document(doc.id).path,
+                )
+            } else null,
         )
     }
 
@@ -388,6 +432,12 @@ class ChatRepository(
         /** Full photos sent in a chat, beside its messages (same ids). */
         const val PHOTOS = "messagePhotos"
         const val TYPE_IMAGE = "image"
+        /** Voice notes sent in a chat, beside its messages (same ids). */
+        const val AUDIO = "messageAudio"
+        const val TYPE_AUDIO = "audio"
+        /** Keep in step with firestore.rules (and the recorder's bit rate). */
+        const val MAX_VOICE_MS = 120_000L
+        const val MAX_VOICE_BYTES = 700_000
         const val CHAT_READS = "chatReads"
         const val STATUS_ACTIVE = "active"
         const val STATUS_REQUESTED = "requested"

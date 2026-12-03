@@ -3,7 +3,10 @@ package edu.virginia.cs4720.sgw5ne.finalproject
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import android.app.Application
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
@@ -14,12 +17,15 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.DirectChat
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Where a direct chat stands, which decides the banner and whether you can type. */
 enum class DirectState {
@@ -56,7 +62,13 @@ data class ChatUiState(
     val isClosed: Boolean = false,
     /** A photo is being prepared and sent. */
     val isSendingPhoto: Boolean = false,
+    /** Recording a voice note: how long so far. Null when not recording. */
+    val recordingMillis: Long? = null,
+    /** A voice note is being sent. */
+    val isSendingVoice: Boolean = false,
 ) {
+    val isSending: Boolean get() = isSendingPhoto || isSendingVoice
+
     /** Photos: in group chats, and direct chats once you're friends or it was accepted. */
     val canAttach: Boolean get() = isGroup || directState == DirectState.OPEN
 }
@@ -170,7 +182,7 @@ class ChatViewModel(
      */
     fun sendPhoto(uri: Uri, caption: String): Boolean {
         val state = _uiState.value
-        if (state.isSendingPhoto || !state.canAttach) return false
+        if (state.isSending || !state.canAttach) return false
         if (caption.trim().length > ChatRepository.MAX_MESSAGE_LENGTH) {
             _uiState.update { it.copy(messageRes = R.string.chat_too_long) }
             return false
@@ -192,6 +204,98 @@ class ChatViewModel(
             }
         }
         return true
+    }
+
+    // ---------------------------------------------------------------- voice notes
+    // The recorder lives here, not in the screen, so rotating the phone doesn't cut a recording off.
+
+    private var recorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var recordingStartedAt = 0L
+    private var recordingTicker: Job? = null
+
+    /**
+     * Starts recording a voice note (the screen has already checked microphone permission).
+     * Stops by itself at [ChatRepository.MAX_VOICE_MS] and sends what it has.
+     */
+    fun startRecording() {
+        val state = _uiState.value
+        if (recorder != null || state.isSending || !state.canAttach) return
+        val app = getApplication<Application>()
+        val file = File(File(app.cacheDir, "voice").apply { mkdirs() }, "voice_${System.currentTimeMillis()}.m4a")
+        val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(app) else {
+            @Suppress("DEPRECATION") MediaRecorder()
+        }
+        try {
+            newRecorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioChannels(1)
+                setAudioSamplingRate(22_050)
+                // About 4 KB a second: two minutes fits in one Firestore document.
+                setAudioEncodingBitRate(32_000)
+                setMaxDuration(ChatRepository.MAX_VOICE_MS.toInt())
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stopRecording(send = true)
+                }
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            newRecorder.release()
+            file.delete()
+            _uiState.update { it.copy(messageRes = R.string.chat_voice_failed) }
+            return
+        }
+        recorder = newRecorder
+        recordingFile = file
+        recordingStartedAt = SystemClock.elapsedRealtime()
+        _uiState.update { it.copy(recordingMillis = 0L) }
+        recordingTicker = viewModelScope.launch {
+            while (true) {
+                _uiState.update { it.copy(recordingMillis = SystemClock.elapsedRealtime() - recordingStartedAt) }
+                delay(200)
+            }
+        }
+    }
+
+    /** Stops recording: [send] it, or throw it away. Very short recordings aren't sent. */
+    fun stopRecording(send: Boolean) {
+        val activeRecorder = recorder ?: return
+        val file = recordingFile
+        recorder = null
+        recordingFile = null
+        recordingTicker?.cancel()
+        val durationMs = (SystemClock.elapsedRealtime() - recordingStartedAt).coerceAtMost(ChatRepository.MAX_VOICE_MS)
+        // stop() throws if nothing usable was recorded (e.g. stopped right away).
+        val recorded = runCatching { activeRecorder.stop() }.isSuccess
+        activeRecorder.release()
+        _uiState.update { it.copy(recordingMillis = null) }
+        if (file == null) return
+        if (!send || !recorded || durationMs < MIN_VOICE_MS) {
+            file.delete()
+            if (send) _uiState.update { it.copy(messageRes = R.string.chat_voice_too_short) }
+            return
+        }
+        val preview = getApplication<Application>().getString(R.string.chat_preview_voice)
+        _uiState.update { it.copy(isSendingVoice = true) }
+        viewModelScope.launch {
+            try {
+                repository.sendVoice(key, file, durationMs, preview)
+                _uiState.update { it.copy(isSendingVoice = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSendingVoice = false, messageRes = firebaseErrorMessage(e)) }
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    override fun onCleared() {
+        // Leaving the chat mid-recording throws the recording away.
+        stopRecording(send = false)
     }
 
     fun acceptRequest() = runAction { repository.acceptRequest(id) }
@@ -223,5 +327,6 @@ class ChatViewModel(
         const val ARG_ID = "id"
         const val KIND_GROUP = "group"
         const val KIND_DIRECT = "dm"
+        private const val MIN_VOICE_MS = 1_000L
     }
 }

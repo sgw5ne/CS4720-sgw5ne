@@ -124,8 +124,12 @@ fun MessagesScreen(
 private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
     val isGroup = chat.key is ChatKey.Group
     val title = if (isGroup) chat.title else stringResource(R.string.profile_handle, chat.title)
-    // A photo with no caption reads as "Photo".
-    val lastText = if (chat.lastIsPhoto) stringResource(R.string.chat_preview_photo) else chat.lastMessage
+    // A photo with no caption reads as "Photo"; a voice note as "Voice note".
+    val lastText = when {
+        chat.lastIsVoice -> stringResource(R.string.chat_preview_voice)
+        chat.lastIsPhoto -> stringResource(R.string.chat_preview_photo)
+        else -> chat.lastMessage
+    }
     val preview = when {
         lastText == null -> stringResource(R.string.messages_no_messages_yet)
         chat.awaitingAcceptance -> stringResource(R.string.messages_request_pending)
