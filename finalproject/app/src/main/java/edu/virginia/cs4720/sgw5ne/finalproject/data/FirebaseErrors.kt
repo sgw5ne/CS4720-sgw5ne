@@ -29,6 +29,7 @@ fun firebaseErrorMessage(e: Throwable): Int = when (e) {
         StorageException.ERROR_QUOTA_EXCEEDED -> R.string.error_storage_full
         else -> R.string.error_generic
     }
+    is UsernameTakenException -> R.string.error_username_taken
     is MediaTooLargeException -> R.string.event_media_too_large
     is UnsupportedMediaException -> R.string.event_media_unsupported
     else -> R.string.error_generic

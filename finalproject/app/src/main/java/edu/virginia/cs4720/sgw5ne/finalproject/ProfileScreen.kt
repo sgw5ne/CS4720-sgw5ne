@@ -37,6 +37,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -68,8 +74,16 @@ fun ProfileScreen(
     onChangeUsernameClick: () -> Unit = {},
     onSaveUsername: (String) -> Unit = {},
     onDismissUsername: () -> Unit = {},
+    onEditProfileClick: () -> Unit = {},
+    onDeleteAccountClick: () -> Unit = {},
+    onConfirmDeleteAccount: (password: String) -> Unit = {},
+    onDismissDeleteAccount: () -> Unit = {},
 ) {
     val username = uiState.username
+
+    if (uiState.isConfirmingDelete) {
+        DeleteAccountDialog(uiState, onConfirm = onConfirmDeleteAccount, onDismiss = onDismissDeleteAccount)
+    }
 
     if (uiState.isEditingUsername) {
         var draft by rememberSaveable { mutableStateOf(username.orEmpty()) }
@@ -126,26 +140,14 @@ fun ProfileScreen(
                 // Extra bottom padding so the calendar card can scroll clear of the FAB.
                 .padding(bottom = 96.dp)
         ) {
-            // Header row: username on the left, settings on the right (as in the wireframe).
+            // Header row: settings menu on the right; your picture, names and bio below it.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                    .padding(start = 24.dp, end = 16.dp, top = 16.dp)
             ) {
-                Text(
-                    text = if (username.isNullOrBlank()) {
-                        stringResource(R.string.tab_profile)
-                    } else {
-                        stringResource(R.string.profile_handle, username)
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() }
-                )
-                // Opens a small menu; account actions live here until a full Settings screen exists.
+                Spacer(Modifier.weight(1f))
                 var menuOpen by rememberSaveable { mutableStateOf(false) }
                 Box {
                     FilledTonalIconButton(onClick = { menuOpen = true }) {
@@ -155,6 +157,13 @@ fun ProfileScreen(
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.edit_profile_title)) },
+                            onClick = {
+                                menuOpen = false
+                                onEditProfileClick()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.profile_change_username)) },
                             onClick = {
@@ -169,7 +178,36 @@ fun ProfileScreen(
                                 onLogOutClick()
                             }
                         )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(R.string.profile_delete_account), color = MaterialTheme.colorScheme.error)
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onDeleteAccountClick()
+                            }
+                        )
                     }
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            ) {
+                ProfileAvatar(username.orEmpty(), uiState.profile?.photoUrl, size = 96)
+                if (username.isNullOrBlank()) {
+                    Text(
+                        stringResource(R.string.tab_profile),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                } else {
+                    ProfileNames(profile = uiState.profile, username = username)
+                }
+                OutlinedButton(onClick = onEditProfileClick, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.edit_profile_title))
                 }
             }
 
@@ -187,6 +225,56 @@ fun ProfileScreen(
             )
         }
     }
+}
+
+/**
+ * Asks for your password (Firebase needs a recent sign-in to delete an account) and spells out
+ * what goes. If you own groups with other members, lists them instead of deleting.
+ */
+@Composable
+private fun DeleteAccountDialog(
+    uiState: ProfileUiState,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by rememberSaveable { mutableStateOf("") }
+    val busy = uiState.isDeletingAccount
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.profile_delete_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.profile_delete_body))
+                if (uiState.deleteBlockedBy.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.profile_delete_owns_groups, uiState.deleteBlockedBy.joinToString(", ")),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.profile_delete_password)) },
+                    singleLine = true,
+                    enabled = !busy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    isError = uiState.deleteErrorRes != null,
+                    supportingText = uiState.deleteErrorRes?.let { { Text(stringResource(it)) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(password) }, enabled = !busy) {
+                if (busy) LoadingButtonContent(true, stringResource(R.string.profile_delete_account))
+                else Text(stringResource(R.string.profile_delete_account), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
 }
 
 /** "12 friends ›". Opens the friends list. */

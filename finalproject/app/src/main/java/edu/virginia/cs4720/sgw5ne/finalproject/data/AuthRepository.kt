@@ -20,26 +20,62 @@ class AuthRepository(
         auth.signInWithEmailAndPassword(email, password).await()
     }
 
+    private fun claim(usernameLower: String) = db.collection(USERNAMES).document(usernameLower)
+
     /**
-     * Creates the Auth account, then the `users/{uid}` profile document.
-     * If the profile write fails, the new Auth account is deleted again so the
-     * user isn't left with a half-made account that has no username.
+     * Creates the Auth account, then claims the username and creates the `users/{uid}` profile
+     * document together in one transaction, so two people can't end up with the same name.
+     * If anything after the Auth account fails, that account is deleted again so the user
+     * isn't left with a half-made account that has no username.
+     * @throws UsernameTakenException if someone already has the name (any capitalization)
      */
     suspend fun signUp(username: String, email: String, password: String) {
+        val lower = username.lowercase()
+        // Checked before making the account, so a taken name doesn't create and delete one.
+        if (claim(lower).get().await().exists()) throw UsernameTakenException()
         val user = auth.createUserWithEmailAndPassword(email, password).await().user
             ?: error("Sign-up returned no user")
         try {
-            db.collection(USERS).document(user.uid).set(
-                mapOf(
-                    "username" to username,
-                    // Lowercase copy so Search can match names case-insensitively later.
-                    "usernameLower" to username.lowercase(),
-                    "createdAt" to FieldValue.serverTimestamp(),
+            if (takenByOldAccount(lower, user.uid)) throw UsernameTakenException()
+            val userRef = db.collection(USERS).document(user.uid)
+            val claimed = db.runTransaction { tx ->
+                if (tx.get(claim(lower)).exists()) return@runTransaction false
+                tx.set(claim(lower), mapOf("uid" to user.uid))
+                tx.set(
+                    userRef,
+                    mapOf(
+                        "username" to username,
+                        // Lowercase copy so Search can match names case-insensitively.
+                        "usernameLower" to lower,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                    )
                 )
-            ).await()
+                true
+            }.await()
+            if (!claimed) throw UsernameTakenException()
         } catch (e: Exception) {
-            user.delete().await()
+            runCatching { user.delete().await() }
             throw e
+        }
+    }
+
+    /**
+     * Accounts made before usernames were claimed in `usernames/` aren't listed there until
+     * they next open the app (see [ensureUsernameClaim]), so look for them by name too.
+     */
+    private suspend fun takenByOldAccount(usernameLower: String, myUid: String): Boolean =
+        db.collection(USERS).whereEqualTo("usernameLower", usernameLower).limit(2).get().await()
+            .documents.any { it.id != myUid }
+
+    /**
+     * Claims your current username in `usernames/` if it isn't claimed yet (accounts made
+     * before claims existed). Does nothing if someone else got there first.
+     */
+    suspend fun ensureUsernameClaim() {
+        val uid = auth.currentUser?.uid ?: return
+        val lower = db.collection(USERS).document(uid).get().await().getString("usernameLower") ?: return
+        if (!claim(lower).get().await().exists()) {
+            claim(lower).set(mapOf("uid" to uid)).await()
         }
     }
 
@@ -54,19 +90,30 @@ class AuthRepository(
     }
 
     /**
-     * Changes your username, if no one else has it (checked first, so two people renaming at the
-     * same moment could still collide). Also refreshes your name on copies of your events
-     * shared to groups.
+     * Changes your username if no one else has it. The new name is claimed, the old claim
+     * released and your profile updated in one transaction, so two people renaming at the same
+     * moment can't both get it. Also refreshes your name on copies of your events shared to groups.
      * @return false if the name is taken
      */
     suspend fun changeUsername(username: String): Boolean {
         val uid = auth.currentUser?.uid ?: error("Must be signed in")
         val lower = username.lowercase()
-        val taken = db.collection(USERS).whereEqualTo("usernameLower", lower).limit(2).get().await()
-            .documents.any { it.id != uid }
-        if (taken) return false
-        db.collection(USERS).document(uid)
-            .update(mapOf("username" to username, "usernameLower" to lower)).await()
+        if (takenByOldAccount(lower, uid)) return false
+        val userRef = db.collection(USERS).document(uid)
+        val changed = db.runTransaction { tx ->
+            val newClaim = tx.get(claim(lower))
+            val oldLower = tx.get(userRef).getString("usernameLower")
+            val oldClaim = oldLower?.takeIf { it != lower }?.let { tx.get(claim(it)) }
+            if (newClaim.exists() && newClaim.getString("uid") != uid) return@runTransaction false
+            // Only the capitalization changed: the claim is already yours.
+            if (!newClaim.exists()) tx.set(claim(lower), mapOf("uid" to uid))
+            if (oldClaim != null && oldClaim.exists() && oldClaim.getString("uid") == uid) {
+                tx.delete(oldClaim.reference)
+            }
+            tx.update(userRef, mapOf("username" to username, "usernameLower" to lower))
+            true
+        }.await()
+        if (!changed) return false
 
         // Your shared personal events carry your name for the groups that see them.
         val mine = db.collection(EventRepository.EVENTS).whereArrayContains("memberIds", uid).get().await().documents
@@ -89,5 +136,10 @@ class AuthRepository(
 
     companion object {
         const val USERS = "users"
+        /** usernames/{usernameLower} = { uid }: who has each name, so names stay unique. */
+        const val USERNAMES = "usernames"
     }
 }
+
+/** Someone already has that username. */
+class UsernameTakenException : Exception()

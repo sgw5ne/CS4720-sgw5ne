@@ -37,11 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 
 /**
@@ -109,12 +113,8 @@ fun UserProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        InitialsAvatar(uiState.username, size = 80)
-                        Text(
-                            text = stringResource(R.string.profile_handle, uiState.username),
-                            style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.semantics { heading() }
-                        )
+                        ProfileAvatar(uiState.username, uiState.profile?.photoUrl, size = 96)
+                        ProfileNames(profile = uiState.profile, username = uiState.username)
                         if (uiState.connection == Connection.FRIENDS) {
                             Text(
                                 stringResource(R.string.search_friends),
@@ -194,6 +194,47 @@ fun UserProfileScreen(
     }
 }
 
+/**
+ * The display name (if set) as the heading, then "@username · pronouns", then the bio.
+ * Shared by your own profile and other people's.
+ */
+@Composable
+fun ProfileNames(profile: UserProfile?, username: String, modifier: Modifier = Modifier) {
+    val handle = stringResource(R.string.profile_handle, username)
+    val displayName = profile?.displayName.orEmpty()
+    val pronouns = profile?.pronouns.orEmpty()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = displayName.ifBlank { handle },
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() }
+        )
+        val subtitle = listOfNotNull(handle.takeIf { displayName.isNotBlank() }, pronouns.ifBlank { null })
+        if (subtitle.isNotEmpty()) {
+            Text(
+                text = subtitle.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+        val bio = profile?.bio.orEmpty()
+        if (bio.isNotBlank()) {
+            Text(
+                text = bio,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp, start = 16.dp, end = 16.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun Header(textRes: Int) {
     Text(
@@ -216,6 +257,25 @@ private fun LinkRow(text: String, onClick: () -> Unit) {
             headlineContent = { Text(text, style = MaterialTheme.typography.titleMedium) },
             modifier = Modifier.clickable(onClick = onClick)
         )
+    }
+}
+
+/**
+ * Someone's profile picture in a circle, or their initials if they haven't set one (or while it
+ * loads). Decorative, since the name is always shown beside it.
+ */
+@Composable
+fun ProfileAvatar(name: String, photoUrl: String?, size: Int = 48, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.size(size.dp)) {
+        InitialsAvatar(name, size = size)
+        if (photoUrl != null) {
+            AsyncImage(
+                model = photoUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape).clearAndSetSemantics { }
+            )
+        }
     }
 }
 

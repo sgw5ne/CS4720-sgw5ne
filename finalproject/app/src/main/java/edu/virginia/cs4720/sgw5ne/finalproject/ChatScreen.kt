@@ -101,7 +101,7 @@ fun ChatScreen(
                         )
                         .padding(vertical = 4.dp)
                 ) {
-                    InitialsAvatar(uiState.title, size = 36)
+                    ProfileAvatar(uiState.title, uiState.photoUrl, size = 36)
                     Text(
                         text = if (uiState.isGroup) uiState.title else stringResource(R.string.profile_handle, uiState.title),
                         style = MaterialTheme.typography.titleLarge,

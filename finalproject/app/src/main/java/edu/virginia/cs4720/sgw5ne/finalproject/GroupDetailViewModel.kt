@@ -227,6 +227,12 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         _uiState.update { it.copy(hasLeft = true) }
     }
 
+    /** Owner: deletes the group for everyone; the page then closes (like leaving). */
+    fun deleteGroup() = manage(null) {
+        groupRepository.deleteGroup(groupId)
+        _uiState.update { it.copy(hasLeft = true, showSettings = false) }
+    }
+
     fun removeMember(member: GroupMember) =
         manage(GroupMessage.Done(R.string.group_member_removed, member.username)) {
             groupRepository.removeMember(groupId, member.uid)

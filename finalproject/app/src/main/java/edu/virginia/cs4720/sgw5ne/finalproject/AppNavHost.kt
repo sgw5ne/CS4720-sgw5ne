@@ -41,6 +41,7 @@ object Routes {
     const val USER = "user/{${UserProfileViewModel.ARG_UID}}"
     const val CHAT = "chat/{${ChatViewModel.ARG_KIND}}/{${ChatViewModel.ARG_ID}}"
     const val MESSAGE_REQUESTS = "message_requests"
+    const val EDIT_PROFILE = "edit_profile"
     const val GROUP_AVAILABILITY = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}/availability"
     const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
 
@@ -193,7 +194,35 @@ fun AppNavHost(
                 onCalendarClick = { navController.navigate(Routes.CALENDAR) },
                 onChangeUsernameClick = viewModel::editUsername,
                 onSaveUsername = viewModel::changeUsername,
-                onDismissUsername = viewModel::dismissUsernameEditor
+                onDismissUsername = viewModel::dismissUsernameEditor,
+                onEditProfileClick = { navController.navigate(Routes.EDIT_PROFILE) },
+                onDeleteAccountClick = viewModel::confirmDeleteAccount,
+                onConfirmDeleteAccount = viewModel::deleteAccount,
+                onDismissDeleteAccount = viewModel::dismissDeleteAccount
+            )
+            // The account is gone (and signed out): back to the start, with no way back.
+            LaunchedEffect(uiState.isAccountDeleted) {
+                if (uiState.isAccountDeleted) {
+                    navController.navigate(Routes.LOGIN_MENU) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Routes.EDIT_PROFILE) {
+            val viewModel: EditProfileViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isSaved) {
+                if (uiState.isSaved) navController.popBackStack()
+            }
+            EditProfileScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onPhotoPicked = viewModel::uploadPhoto,
+                onRemovePhoto = viewModel::removePhoto,
+                onSave = viewModel::save,
+                onMessageShown = viewModel::messageShown
             )
         }
 
@@ -396,6 +425,7 @@ fun AppNavHost(
                     onRemoveMember = viewModel::removeMember,
                     onSetAdmin = viewModel::setAdmin,
                     onTransferOwnership = viewModel::transferOwnership,
+                    onDeleteGroup = viewModel::deleteGroup,
                 )
             )
         }

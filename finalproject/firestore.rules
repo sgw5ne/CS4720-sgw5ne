@@ -16,20 +16,41 @@ service cloud.firestore {
 
     // ---------- users/{uid} ----------
     // Plan: read = any signed-in user; create/update/delete = only that user.
-    function validUserProfile(data) {
-      return data.keys().hasOnly(['username', 'usernameLower', 'createdAt'])
+    // Profile extras (all optional): displayName, pronouns, bio, and a picture in Storage at
+    // photoPath (profilePhotos/{uid}/...) with its download URL in photoUrl.
+    function validUserProfile(uid, data) {
+      return data.keys().hasOnly(['username', 'usernameLower', 'createdAt',
+                                  'displayName', 'pronouns', 'bio', 'photoUrl', 'photoPath'])
         && data.username is string
         && data.username.matches('^[A-Za-z0-9._]{3,20}$')
-        && data.usernameLower == data.username.lower();
+        && data.usernameLower == data.username.lower()
+        && data.get('displayName', '') is string && data.get('displayName', '').size() <= 40
+        && data.get('pronouns', '') is string && data.get('pronouns', '').size() <= 20
+        && data.get('bio', '') is string && data.get('bio', '').size() <= 160
+        && data.get('photoUrl', '') is string
+        && (data.get('photoPath', null) == null
+          || data.photoPath.matches('profilePhotos/' + uid + '/[A-Za-z0-9-]+[.]jpg'));
+    }
+
+    // The username is claimed by this user in usernames/ (by the end of this write), so no one
+    // else can have it.
+    function ownsUsername(data) {
+      return existsAfter(/databases/$(database)/documents/usernames/$(data.usernameLower))
+        && getAfter(/databases/$(database)/documents/usernames/$(data.usernameLower)).data.uid == request.auth.uid;
     }
 
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if isUser(uid)
-        && validUserProfile(request.resource.data)
+        && validUserProfile(uid, request.resource.data)
+        && ownsUsername(request.resource.data)
         && request.resource.data.createdAt == request.time;
+      // A new username must be claimed in the same write; other edits don't touch claims
+      // (so accounts from before claims existed can still edit their profile).
       allow update: if isUser(uid)
-        && validUserProfile(request.resource.data)
+        && validUserProfile(uid, request.resource.data)
+        && (request.resource.data.usernameLower == resource.data.usernameLower
+          || ownsUsername(request.resource.data))
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isUser(uid);
 
@@ -71,6 +92,21 @@ service cloud.firestore {
           && request.resource.data.sharedGroupIds is list
           && request.resource.data.sharedGroupIds.size() <= 10;
       }
+    }
+
+    // ---------- usernames/{usernameLower} ----------
+    // Who has each username: { uid }. A document can only be created once, so two people can
+    // never claim the same name, even at the same moment.
+    //   get    = anyone (sign-up checks a name before the account exists). No listing.
+    //   create = you, for the name your profile has by the end of the same write.
+    //   delete = whoever holds it (changing username, deleting the account).
+    match /usernames/{name} {
+      allow get: if true;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == name;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // ---------- friendRequests/{fromId}_{toId} and friendships/{smallerUid}_{largerUid} ----------
@@ -126,7 +162,9 @@ service cloud.firestore {
     // Written only by you (your app keeps it in step with your friendships).
     match /friendLists/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || areFriends(request.auth.uid, uid));
+      // Only while you have a profile, so a deleted account's list can't come back.
       allow create, update: if isUser(uid)
+        && exists(/databases/$(database)/documents/users/$(uid))
         && request.resource.data.keys().hasOnly(['ids', 'updatedAt'])
         && request.resource.data.ids is list
         && request.resource.data.ids.size() <= 5000
@@ -218,7 +256,8 @@ service cloud.firestore {
     //                (the owner also removes admins and their admin role); the owner hands the
     //                group to another member; someone with an accepted-ready invite adds only
     //                themselves; members except the owner remove only themselves.
-    //       delete = owner only.
+    //       delete = owner only. The app first deletes the group's events, invites, chat,
+    //                shared calendars and availability (the owner may delete those too).
     function validGroupDetails(data) {
       return data.name is string
         && data.name.size() >= 1 && data.name.size() <= 40
@@ -326,6 +365,8 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
           && request.resource.data.createdAt == request.time;
+        // Only when the owner deletes the whole group.
+        allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
       }
 
       // Copies of members' personal events shared with this group through a category.
@@ -348,7 +389,8 @@ service cloud.firestore {
           && request.resource.data.blocks is list
           && request.resource.data.blocks.size() <= 1000
           && request.resource.data.updatedAt == request.time;
-        allow delete: if signedIn() && request.auth.uid == userId;
+        allow delete: if signedIn()
+          && (request.auth.uid == userId || request.auth.uid == groupData(groupId).ownerId);
       }
 
       match /sharedEvents/{eventId} {
@@ -362,7 +404,12 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/events/$(eventId)).data.proposerId == request.auth.uid
           && groupId in getAfter(/databases/$(database)/documents/events/$(eventId)).data.sharedGroupIds;
 
-        allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+        // Yours, or any when the owner deletes the group. A copy that's already gone (its
+        // group was deleted) can be "deleted" again, so tidying up your categories still works.
+        allow delete: if signedIn()
+          && (resource == null
+            || resource.data.ownerId == request.auth.uid
+            || request.auth.uid == groupData(groupId).ownerId);
       }
     }
 

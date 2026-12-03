@@ -11,6 +11,7 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.DirectChat
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,8 @@ enum class DirectState {
 data class ChatUiState(
     val title: String = "",
     val isGroup: Boolean = false,
+    /** The other person's profile picture (direct chats). */
+    val photoUrl: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     /** uid → username, for showing who wrote what in group chats. */
     val names: Map<String, String> = emptyMap(),
@@ -98,6 +101,11 @@ class ChatViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 viewModelScope.launch {
                     val names = repository.usernames(listOfNotNull(k.otherUid, myUid))
                     _uiState.update { it.copy(title = names[k.otherUid].orEmpty(), names = names) }
+                }
+                viewModelScope.launch {
+                    ProfileRepository().observeProfile(k.otherUid).catch { }.collect { profile ->
+                        _uiState.update { it.copy(photoUrl = profile?.photoUrl) }
+                    }
                 }
                 viewModelScope.launch {
                     repository.observeDirectChat(k.otherUid)

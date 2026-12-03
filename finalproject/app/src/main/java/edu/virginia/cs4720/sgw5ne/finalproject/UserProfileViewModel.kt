@@ -9,7 +9,8 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRequest
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
-import edu.virginia.cs4720.sgw5ne.finalproject.data.UserRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,6 +25,8 @@ import kotlinx.coroutines.launch
 data class UserProfileUiState(
     val uid: String = "",
     val username: String = "",
+    /** Their display name, pronouns, bio and picture. */
+    val profile: UserProfile? = null,
     val isMe: Boolean = false,
     val isLoading: Boolean = true,
     /** The account doesn't exist (anymore). */
@@ -56,15 +59,18 @@ class UserProfileViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            val name = runCatching { UserRepository().usernames(listOf(uid))[uid] }
-            _uiState.update {
-                it.copy(
-                    username = name.getOrNull().orEmpty(),
-                    isMissing = name.isSuccess && name.getOrNull() == null,
-                    isLoading = false,
-                    errorRes = name.exceptionOrNull()?.let(::firebaseErrorMessage),
-                )
-            }
+            ProfileRepository().observeProfile(uid)
+                .catch { e -> _uiState.update { it.copy(isLoading = false, errorRes = firebaseErrorMessage(e)) } }
+                .collect { profile ->
+                    _uiState.update {
+                        it.copy(
+                            username = profile?.username.orEmpty(),
+                            profile = profile,
+                            isMissing = profile == null,
+                            isLoading = false,
+                        )
+                    }
+                }
         }
         viewModelScope.launch {
             friendRepository.observeFriends().catch { }.collect { friends = it; refreshConnection() }

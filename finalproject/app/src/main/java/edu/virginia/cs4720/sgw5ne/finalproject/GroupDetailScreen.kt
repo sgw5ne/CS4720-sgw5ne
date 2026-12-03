@@ -211,7 +211,9 @@ fun GroupDetailScreen(
             groupName = group.name,
             requireAdminApproval = group.requireAdminApproval,
             isSaving = uiState.isSavingSettings || uiState.isManaging,
+            isOwner = uiState.isOwner,
             onRename = manage.onRename,
+            onDeleteGroup = manage.onDeleteGroup,
             onRequireAdminApprovalChange = onRequireAdminApprovalChange,
             onDismiss = onDismissSettings
         )
@@ -307,11 +309,29 @@ private fun GroupSettingsDialog(
     groupName: String,
     requireAdminApproval: Boolean,
     isSaving: Boolean,
+    isOwner: Boolean,
     onRename: (String) -> Unit,
+    onDeleteGroup: () -> Unit,
     onRequireAdminApprovalChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable(groupName) { mutableStateOf(groupName) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.group_delete_title, groupName)) },
+            text = { Text(stringResource(R.string.group_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDeleteGroup() }) {
+                    Text(stringResource(R.string.group_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.group_settings)) },
@@ -362,6 +382,18 @@ private fun GroupSettingsDialog(
                 }
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = requireAdminApproval, onCheckedChange = null, enabled = !isSaving)
+            }
+            // Only the owner can delete the group, and it can't be undone, so it asks first.
+            if (isOwner) {
+                HorizontalDivider()
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    enabled = !isSaving,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    if (isSaving) LoadingButtonContent(true, stringResource(R.string.group_delete))
+                    else Text(stringResource(R.string.group_delete), color = MaterialTheme.colorScheme.error)
+                }
             }
           }
         },
@@ -611,6 +643,7 @@ data class GroupManagement(
     val onRemoveMember: (GroupMember) -> Unit = {},
     val onSetAdmin: (GroupMember, Boolean) -> Unit = { _, _ -> },
     val onTransferOwnership: (GroupMember) -> Unit = {},
+    val onDeleteGroup: () -> Unit = {},
 )
 
 @Composable

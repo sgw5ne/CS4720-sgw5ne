@@ -66,6 +66,28 @@
     <string name="profile_change_username">Change username</string>
     <string name="profile_username_field">Username</string>
     <string name="profile_username_rules">3–20 letters, numbers, dots or underscores.</string>
+    <string name="profile_delete_account">Delete account</string>
+    <string name="profile_delete_title">Delete your account?</string>
+    <string name="profile_delete_body">This permanently deletes your profile, friends, calendar, events you organize (with their photos and videos), photos and videos you\'ve added, and groups only you are in. You\'ll leave your other groups. Messages you sent in chats stay. This can\'t be undone.</string>
+    <string name="profile_delete_owns_groups">You own groups with other members: %1$s. Make someone else the owner, or delete those groups, first.</string>
+    <string name="profile_delete_password">Your password</string>
+    <string name="profile_delete_need_password">Enter your password to confirm.</string>
+
+    <!-- Edit profile -->
+    <string name="edit_profile_title">Edit profile</string>
+    <string name="edit_profile_add_photo">Add photo</string>
+    <string name="edit_profile_change_photo">Change photo</string>
+    <string name="edit_profile_remove_photo">Remove photo</string>
+    <string name="edit_profile_display_name">Display name</string>
+    <string name="edit_profile_display_name_hint">Shown above @%1$s</string>
+    <string name="edit_profile_pronouns">Pronouns</string>
+    <string name="edit_profile_pronouns_hint">e.g. she/her</string>
+    <string name="edit_profile_bio">Bio</string>
+    <string name="edit_profile_save">Save</string>
+    <string name="edit_profile_count">%1$d/%2$d</string>
+    <string name="edit_profile_name_too_long">Display names can be up to 40 characters.</string>
+    <string name="edit_profile_pronouns_too_long">Pronouns can be up to 20 characters.</string>
+    <string name="edit_profile_bio_too_long">Bios can be up to 160 characters.</string>
     <string name="profile_time_range">%1$s – %2$s</string>
     <string name="profile_pending_approval">Pending approval</string>
     <string name="profile_add_event">Add event</string>
@@ -277,6 +299,9 @@
     <string name="group_leave_title">Leave %1$s?</string>
     <string name="group_leave_body">You\'ll lose access to its events, photos and chat until someone invites you back.</string>
     <string name="group_owner_cant_leave">You own this group. Make someone else the owner (from their menu under Members) before leaving.</string>
+    <string name="group_delete">Delete group</string>
+    <string name="group_delete_title">Delete %1$s?</string>
+    <string name="group_delete_body">This deletes the group for everyone: its events, photos and videos, chat and pending invites. It can\'t be undone.</string>
     <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos and videos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>

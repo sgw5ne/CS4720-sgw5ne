@@ -48,5 +48,18 @@ service firebase.storage {
           || eventData(eventId).proposerId == request.auth.uid
           || isAdminOfEventGroup(eventId));
     }
+
+    // profilePhotos/{uid}/{photoId}.jpg: profile pictures (see ProfileRepository).
+    //   read   = anyone signed in (profiles are public to signed-in users).
+    //   create = that user, a JPEG under 5 MB. delete = that user. No overwriting.
+    match /profilePhotos/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && fileName.matches('[A-Za-z0-9-]+[.]jpg')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size < 5 * 1024 * 1024;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
   }
 }

@@ -3,10 +3,14 @@ package edu.virginia.cs4720.sgw5ne.finalproject
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import edu.virginia.cs4720.sgw5ne.finalproject.data.AccountRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.AuthRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.OwnsGroupsException
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +24,8 @@ import java.time.ZoneId
 
 data class ProfileUiState(
     val username: String? = null,
+    /** Your display name, pronouns, bio and picture, live. */
+    val profile: UserProfile? = null,
     /** null until loaded. */
     val friendCount: Int? = null,
     /** Your events today (personal and group), soonest first. */
@@ -30,22 +36,34 @@ data class ProfileUiState(
     val isEditingUsername: Boolean = false,
     val isSavingUsername: Boolean = false,
     @StringRes val usernameErrorRes: Int? = null,
+    /** The delete-account dialog is open. */
+    val isConfirmingDelete: Boolean = false,
+    val isDeletingAccount: Boolean = false,
+    @StringRes val deleteErrorRes: Int? = null,
+    /** Groups you must hand over (or delete) before you can delete your account. */
+    val deleteBlockedBy: List<String> = emptyList(),
+    /** The account is gone: back to the start screen. */
+    val isAccountDeleted: Boolean = false,
 )
 
 class ProfileViewModel(
     private val authRepository: AuthRepository = AuthRepository(),
     private val eventRepository: EventRepository = EventRepository(),
     private val friendRepository: FriendRepository = FriendRepository(),
+    private val accountRepository: AccountRepository = AccountRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            // A missing username isn't worth an error screen; the header just says "Profile".
-            val username = runCatching { authRepository.currentUsername() }.getOrNull()
-            _uiState.update { it.copy(username = username) }
+        authRepository.currentUser?.uid?.let { uid ->
+            viewModelScope.launch {
+                // A missing profile isn't worth an error screen; the header just says "Profile".
+                ProfileRepository().observeProfile(uid).catch { }.collect { profile ->
+                    _uiState.update { it.copy(profile = profile, username = profile?.username ?: it.username) }
+                }
+            }
         }
         viewModelScope.launch {
             friendRepository.observeFriends()
@@ -67,6 +85,35 @@ class ProfileViewModel(
     }
 
     fun logOut() = authRepository.logOut()
+
+    fun confirmDeleteAccount() {
+        _uiState.update { it.copy(isConfirmingDelete = true, deleteErrorRes = null, deleteBlockedBy = emptyList()) }
+    }
+
+    fun dismissDeleteAccount() {
+        if (_uiState.value.isDeletingAccount) return
+        _uiState.update { it.copy(isConfirmingDelete = false, deleteErrorRes = null, deleteBlockedBy = emptyList()) }
+    }
+
+    /** Deletes your account and data after checking [password]. */
+    fun deleteAccount(password: String) {
+        if (password.isEmpty()) {
+            _uiState.update { it.copy(deleteErrorRes = R.string.profile_delete_need_password) }
+            return
+        }
+        if (_uiState.value.isDeletingAccount) return
+        _uiState.update { it.copy(isDeletingAccount = true, deleteErrorRes = null, deleteBlockedBy = emptyList()) }
+        viewModelScope.launch {
+            try {
+                accountRepository.deleteAccount(password)
+                _uiState.update { it.copy(isDeletingAccount = false, isAccountDeleted = true) }
+            } catch (e: OwnsGroupsException) {
+                _uiState.update { it.copy(isDeletingAccount = false, deleteBlockedBy = e.groupNames) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isDeletingAccount = false, deleteErrorRes = firebaseErrorMessage(e)) }
+            }
+        }
+    }
 
     fun editUsername() {
         _uiState.update { it.copy(isEditingUsername = true, usernameErrorRes = null) }

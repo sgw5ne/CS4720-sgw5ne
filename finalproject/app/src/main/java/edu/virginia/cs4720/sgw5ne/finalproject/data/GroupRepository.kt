@@ -129,6 +129,26 @@ class GroupRepository(
         ).await()
     }
 
+    /**
+     * Owner: deletes the group and everything in it. Its events go first (with their photos and
+     * videos), then its invites, chat, shared calendars and availability, and the group itself
+     * last, because the rules check the group to allow each of the earlier deletes.
+     */
+    suspend fun deleteGroup(groupId: String) {
+        val group = groups.document(groupId)
+        val eventRepository = EventRepository(auth, db)
+        db.collection(EventRepository.EVENTS).whereEqualTo("groupId", groupId).get().await().documents
+            .forEach { eventRepository.delete(it.id) }
+        val invites = db.collection(GroupInviteRepository.GROUP_INVITES).whereEqualTo("groupId", groupId)
+            .get().await().documents
+        val inside = listOf(ChatRepository.MESSAGES, AvailabilityRepository.AVAILABILITY, EventRepository.SHARED_EVENTS)
+            .flatMap { group.collection(it).get().await().documents }
+        (invites + inside).map { it.reference }.chunked(450).forEach { chunk ->
+            db.batch().apply { chunk.forEach { delete(it) } }.commit().await()
+        }
+        group.delete().await()
+    }
+
     private fun DocumentSnapshot.toGroup(): Group? {
         val name = getString("name") ?: return null
         @Suppress("UNCHECKED_CAST")
