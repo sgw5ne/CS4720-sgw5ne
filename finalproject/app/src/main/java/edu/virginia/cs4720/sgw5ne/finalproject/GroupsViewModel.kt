@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
-import edu.virginia.cs4720.sgw5ne.finalproject.data.Invite
-import edu.virginia.cs4720.sgw5ne.finalproject.data.InviteRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +16,6 @@ import kotlinx.coroutines.launch
 /** Everything the Groups screen shows. Lives in the ViewModel, so it survives rotation. */
 data class GroupsUiState(
     val groups: List<Group> = emptyList(),
-    val invites: List<Invite> = emptyList(),
     val isLoading: Boolean = true,
     @StringRes val loadErrorRes: Int? = null,
     // New group dialog
@@ -27,18 +24,10 @@ data class GroupsUiState(
     @StringRes val createErrorRes: Int? = null,
     /** Name of a just-created group, shown once in a snackbar, then cleared. */
     val createdGroupName: String? = null,
-    // Invitations
-    /** The invite being accepted or declined right now; its buttons are disabled. */
-    val respondingInviteId: String? = null,
-    /** Name of a group just joined from an invite, shown once in a snackbar, then cleared. */
-    val joinedGroupName: String? = null,
-    /** An accept/decline that failed, shown once in a snackbar, then cleared. */
-    @StringRes val inviteErrorRes: Int? = null,
 )
 
 class GroupsViewModel(
-    private val repository: GroupRepository = GroupRepository(),
-    private val inviteRepository: InviteRepository = InviteRepository()
+    private val repository: GroupRepository = GroupRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GroupsUiState())
@@ -52,12 +41,6 @@ class GroupsViewModel(
                 .collect { groups ->
                     _uiState.update { it.copy(groups = groups, isLoading = false, loadErrorRes = null) }
                 }
-        }
-        viewModelScope.launch {
-            inviteRepository.observeMyInvites()
-                // Invites failing to load shouldn't hide your groups; the list just stays empty.
-                .catch { emit(emptyList()) }
-                .collect { invites -> _uiState.update { it.copy(invites = invites) } }
         }
     }
 
@@ -98,32 +81,5 @@ class GroupsViewModel(
 
     fun onCreatedMessageShown() {
         _uiState.update { it.copy(createdGroupName = null) }
-    }
-
-    fun acceptInvite(invite: Invite) = respondToInvite(invite) {
-        inviteRepository.accept(invite)
-        // The group itself shows up through observeMyGroups.
-        _uiState.update { it.copy(joinedGroupName = invite.groupName) }
-    }
-
-    fun declineInvite(invite: Invite) = respondToInvite(invite) {
-        inviteRepository.decline(invite)
-    }
-
-    private fun respondToInvite(invite: Invite, action: suspend () -> Unit) {
-        if (_uiState.value.respondingInviteId != null) return
-        _uiState.update { it.copy(respondingInviteId = invite.id, inviteErrorRes = null) }
-        viewModelScope.launch {
-            try {
-                action()
-                _uiState.update { it.copy(respondingInviteId = null) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(respondingInviteId = null, inviteErrorRes = firebaseErrorMessage(e)) }
-            }
-        }
-    }
-
-    fun onInviteMessageShown() {
-        _uiState.update { it.copy(joinedGroupName = null, inviteErrorRes = null) }
     }
 }

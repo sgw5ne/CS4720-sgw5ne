@@ -36,11 +36,55 @@ service cloud.firestore {
       // TODO: users/{uid}/notifications
     }
 
+    // ---------- friendRequests/{fromId}_{toId} and friendships/{smallerUid}_{largerUid} ----------
+    // Friends ("connections") are who you can add to your groups.
+    //   friendRequests: read / delete = sender (cancel) or recipient (accept / decline).
+    //                   create = you, to an existing user who isn't already your friend
+    //                   and hasn't already sent you a request.
+    //   friendships:    read / delete = either friend.
+    //                   create = the recipient of a request from the other person. The app
+    //                   deletes the request in the same batch; exists() sees it as it was before.
+    function areFriends(a, b) {
+      return exists(/databases/$(database)/documents/friendships/$(a + '_' + b))
+        || exists(/databases/$(database)/documents/friendships/$(b + '_' + a));
+    }
+
+    match /friendRequests/{requestId} {
+      allow read, delete: if signedIn()
+        && (request.auth.uid == resource.data.fromId || request.auth.uid == resource.data.toId);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromId', 'toId', 'createdAt'])
+        && request.resource.data.fromId == request.auth.uid
+        && request.resource.data.toId is string
+        && request.resource.data.toId != request.auth.uid
+        && requestId == request.auth.uid + '_' + request.resource.data.toId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.toId))
+        && !areFriends(request.auth.uid, request.resource.data.toId)
+        && !exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.toId + '_' + request.auth.uid))
+        && request.resource.data.createdAt == request.time;
+    }
+
+    match /friendships/{friendshipId} {
+      allow read, delete: if signedIn() && request.auth.uid in resource.data.userIds;
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userIds', 'createdAt'])
+        && request.resource.data.userIds.size() == 2
+        && request.resource.data.userIds[0] < request.resource.data.userIds[1]
+        && friendshipId == request.resource.data.userIds[0] + '_' + request.resource.data.userIds[1]
+        && request.auth.uid in request.resource.data.userIds
+        // The other person (whichever of the two isn't you) sent you a request.
+        && (exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.userIds[0] + '_' + request.auth.uid))
+          || exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.userIds[1] + '_' + request.auth.uid)))
+        && request.resource.data.createdAt == request.time;
+    }
+
     // ---------- groups/{groupId} ----------
     // Every group is invite-only.
     //       read = members only.
     //       create = any signed-in user, listed as owner, only admin and only member.
-    //       update = admins edit details; someone with an invite adds only themselves;
+    //       update = admins edit details; members add one of their friends at a time;
     //                members except the owner remove only themselves.
     //       delete = owner only.
     function validGroupDetails(data) {
@@ -53,8 +97,9 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
-    function hasInvite(groupId) {
-      return exists(/databases/$(database)/documents/invites/$(groupId + '_' + request.auth.uid));
+    // The uid appended to memberIds by this update (arrayUnion adds to the end).
+    function addedMemberId() {
+      return request.resource.data.memberIds[request.resource.data.memberIds.size() - 1];
     }
 
     match /groups/{groupId} {
@@ -74,12 +119,13 @@ service cloud.firestore {
         (request.auth.uid in resource.data.adminIds
           && changedOnly(['name', 'nameLower'])
           && validGroupDetails(request.resource.data))
-        // Someone who was invited joins by adding only themselves. The app deletes the
-        // invite in the same batch; exists() sees the invite as it was before the batch.
-        || (hasInvite(groupId)
-          && !(request.auth.uid in resource.data.memberIds)
+        // A member adds one of their friends who isn't in the group yet.
+        || (request.auth.uid in resource.data.memberIds
           && changedOnly(['memberIds'])
-          && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]))
+          && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+          && request.resource.data.memberIds == resource.data.memberIds.concat([addedMemberId()])
+          && !(addedMemberId() in resource.data.memberIds)
+          && areFriends(request.auth.uid, addedMemberId()))
         // A member other than the owner leaves by removing only themselves.
         || (request.auth.uid in resource.data.memberIds
           && request.auth.uid != resource.data.ownerId
@@ -166,39 +212,6 @@ service cloud.firestore {
         && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
 
       // TODO: events/{eventId}/responses
-    }
-
-    // ---------- invites/{groupId}_{inviteeId} ----------
-    // How people get into an invite-only group. One invite per person per group.
-    //       read / delete = the person invited (accept or decline) or whoever sent it.
-    //       create / update = any member of the group inviting someone not in it yet
-    //                         (inviting again just refreshes the invite).
-    function validInvite(inviteId) {
-      let data = request.resource.data;
-      return data.keys().hasOnly(
-               ['groupId', 'groupName', 'inviteeId', 'inviterId', 'inviterName', 'createdAt'])
-        && data.groupId is string
-        && data.inviteeId is string
-        && inviteId == data.groupId + '_' + data.inviteeId
-        && data.inviterId == request.auth.uid
-        && data.inviteeId != request.auth.uid
-        && isGroupMember(data.groupId)
-        && !(data.inviteeId in groupData(data.groupId).memberIds)
-        && data.groupName == groupData(data.groupId).name
-        && exists(/databases/$(database)/documents/users/$(data.inviteeId))
-        && data.inviterName
-             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
-        && data.createdAt == request.time;
-    }
-
-    function isInviteeOrInviter() {
-      return request.auth.uid == resource.data.inviteeId
-        || request.auth.uid == resource.data.inviterId;
-    }
-
-    match /invites/{inviteId} {
-      allow read, delete: if signedIn() && isInviteeOrInviter();
-      allow create, update: if signedIn() && validInvite(inviteId);
     }
   }
 }

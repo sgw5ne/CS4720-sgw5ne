@@ -176,10 +176,7 @@ fun AppNavHost(
                 onNewGroupClick = viewModel::openCreateDialog,
                 onCreateGroup = viewModel::createGroup,
                 onDismissCreateDialog = viewModel::dismissCreateDialog,
-                onCreatedMessageShown = viewModel::onCreatedMessageShown,
-                onAcceptInvite = viewModel::acceptInvite,
-                onDeclineInvite = viewModel::declineInvite,
-                onInviteMessageShown = viewModel::onInviteMessageShown
+                onCreatedMessageShown = viewModel::onCreatedMessageShown
             )
         }
 
@@ -189,10 +186,11 @@ fun AppNavHost(
             SearchScreen(
                 uiState = uiState,
                 onQueryChange = viewModel::onQueryChange,
-                onInviteClick = viewModel::openInviteDialog,
-                onGroupSelected = viewModel::invite,
-                onDismissInviteDialog = viewModel::dismissInviteDialog,
-                onSentInviteShown = viewModel::onSentInviteShown
+                onAddFriend = viewModel::addFriend,
+                onAcceptRequest = viewModel::acceptRequestFrom,
+                onDeclineRequest = viewModel::declineRequest,
+                onCancelRequest = viewModel::cancelRequest,
+                onActionErrorShown = viewModel::onActionErrorShown
             )
         }
 
@@ -203,7 +201,11 @@ fun AppNavHost(
                 uiState = uiState,
                 onBackClick = { navController.popBackStack() },
                 onNewEventClick = { navController.navigate(Routes.addEvent(viewModel.groupId)) },
-                onEventClick = { navController.navigate(Routes.event(it.id)) }
+                onEventClick = { navController.navigate(Routes.event(it.id)) },
+                onAddFriendsClick = viewModel::openAddDialog,
+                onAddFriend = viewModel::addFriend,
+                onDismissAddDialog = viewModel::dismissAddDialog,
+                onAddedMessageShown = viewModel::onAddedMessageShown
             )
         }
 

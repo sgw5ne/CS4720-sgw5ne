@@ -8,6 +8,7 @@
     <string name="action_sign_up">Sign Up</string>
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
     <string name="action_ok">OK</string>
 
     <!-- Form fields -->
@@ -93,16 +94,10 @@
     <string name="groups_new_group">New group</string>
     <string name="groups_members">Members</string>
     <string name="groups_empty_title">No groups yet</string>
-    <string name="groups_empty_body">Create a group, or ask a friend to invite you to theirs.</string>
-    <string name="groups_invitations">Invitations</string>
-    <string name="groups_your_groups">Your groups</string>
-    <string name="groups_invited_by">Invited by @%1$s</string>
-    <string name="groups_invite_accept">Accept</string>
-    <string name="groups_invite_decline">Decline</string>
-    <string name="groups_joined">You joined “%1$s”</string>
+    <string name="groups_empty_body">Create a group, or ask a friend to add you to theirs.</string>
     <string name="groups_field_name">Group name</string>
     <string name="groups_name_counter">%1$d / %2$d</string>
-    <string name="groups_invite_only_explainer">Groups are invite-only. Invite people from Search once it\'s created.</string>
+    <string name="groups_invite_only_explainer">Groups are invite-only. Once it\'s created, add your friends from the group\'s page.</string>
     <string name="groups_create">Create</string>
     <string name="groups_created">Created “%1$s”</string>
     <string name="groups_error_name_required">Give your group a name.</string>
@@ -116,6 +111,11 @@
     <string name="group_unknown_member">Unknown member</string>
     <string name="group_role_owner">Owner</string>
     <string name="group_role_admin">Admin</string>
+    <string name="group_add_friends">Add friends</string>
+    <string name="group_add">Add</string>
+    <string name="group_add_no_friends">You don\'t have any friends yet. Find people on the Search tab.</string>
+    <string name="group_add_all_friends_in">All your friends are already in this group.</string>
+    <string name="group_friend_added">Added @%1$s</string>
 
     <!-- Event Details -->
     <string name="event_detail_group">Group</string>
@@ -135,15 +135,19 @@
 
     <!-- Search -->
     <string name="search_hint">Search people by username</string>
-    <string name="search_empty_title">Find people</string>
-    <string name="search_empty_body">Search by username to invite someone to your groups.</string>
+    <string name="search_empty_title">Find friends</string>
+    <string name="search_empty_body">Search by username to add friends. You can then add them to your groups.</string>
     <string name="search_no_results_title">No one found</string>
     <string name="search_no_results_body">Check the spelling of their username.</string>
-    <string name="search_invite">Invite</string>
-    <string name="search_invite_title">Invite @%1$s to…</string>
-    <string name="search_invite_no_groups">You\'re not in any groups yet. Create one on the Groups tab first.</string>
-    <string name="search_invite_already_member">Already a member</string>
-    <string name="search_invite_sent">Invited @%1$s to “%2$s”</string>
+    <string name="search_add_friend">Add friend</string>
+    <string name="search_accept">Accept</string>
+    <string name="search_decline">Decline</string>
+    <string name="search_requested">Requested</string>
+    <string name="search_friends">Friends</string>
+    <string name="search_cancel_request">Cancel request</string>
+    <string name="search_friend_requests">Friend requests</string>
+    <string name="search_sent_requests">Sent requests</string>
+    <string name="search_your_friends">Your friends</string>
     <plurals name="groups_member_count">
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>

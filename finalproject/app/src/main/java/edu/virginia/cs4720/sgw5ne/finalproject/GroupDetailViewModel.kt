@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +34,19 @@ data class GroupDetailUiState(
     /** Loaded, but the group doesn't exist (or you can no longer see it). */
     val isMissing: Boolean = false,
     @StringRes val errorRes: Int? = null,
-)
+    // "Add friends" dialog
+    val friends: List<UserSummary> = emptyList(),
+    val showAddDialog: Boolean = false,
+    /** The friend being added right now. */
+    val addingUid: String? = null,
+    @StringRes val addErrorRes: Int? = null,
+    /** Username of a friend just added, shown once in a snackbar, then cleared. */
+    val addedUsername: String? = null,
+) {
+    /** Your friends who aren't in this group yet: the ones you can add. */
+    val addableFriends: List<UserSummary>
+        get() = friends.filter { friend -> group?.memberIds?.contains(friend.uid) != true }
+}
 
 /** The group page. The group id comes from the navigation route ("group/{groupId}"). */
 class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
@@ -40,6 +54,7 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val groupRepository = GroupRepository()
     private val eventRepository = EventRepository()
     private val userRepository = UserRepository()
+    private val friendRepository = FriendRepository()
 
     val groupId: String = checkNotNull(savedStateHandle[ARG_GROUP_ID])
 
@@ -63,6 +78,11 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 .catch { e -> _uiState.update { it.copy(errorRes = firebaseErrorMessage(e)) } }
                 .collect { events -> _uiState.update { it.copy(events = events) } }
         }
+        viewModelScope.launch {
+            friendRepository.observeFriends()
+                .catch { emit(emptyList()) }
+                .collect { friends -> _uiState.update { it.copy(friends = friends) } }
+        }
     }
 
     private fun loadMembers(group: Group) {
@@ -81,6 +101,33 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 .sortedWith(compareBy({ !it.isOwner }, { !it.isAdmin }, { it.username.lowercase() }))
             _uiState.update { it.copy(members = members) }
         }
+    }
+
+    fun openAddDialog() {
+        _uiState.update { it.copy(showAddDialog = true, addErrorRes = null) }
+    }
+
+    fun dismissAddDialog() {
+        if (_uiState.value.addingUid != null) return
+        _uiState.update { it.copy(showAddDialog = false, addErrorRes = null) }
+    }
+
+    /** Adds [friend] to the group. The dialog stays open so you can add several people. */
+    fun addFriend(friend: UserSummary) {
+        if (_uiState.value.addingUid != null) return
+        _uiState.update { it.copy(addingUid = friend.uid, addErrorRes = null) }
+        viewModelScope.launch {
+            try {
+                groupRepository.addMember(groupId, friend.uid)
+                _uiState.update { it.copy(addingUid = null, addedUsername = friend.username) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(addingUid = null, addErrorRes = firebaseErrorMessage(e)) }
+            }
+        }
+    }
+
+    fun onAddedMessageShown() {
+        _uiState.update { it.copy(addedUsername = null) }
     }
 
     companion object {

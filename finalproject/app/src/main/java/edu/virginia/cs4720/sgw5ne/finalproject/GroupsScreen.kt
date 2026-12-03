@@ -20,7 +20,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,13 +55,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
-import edu.virginia.cs4720.sgw5ne.finalproject.data.Invite
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
- * Groups: invitations waiting for you (Accept / Decline), then the groups you belong to,
- * all live from Firestore. Groups are invite-only. "New group" (bottom-right) opens a
- * dialog that creates one; people are invited from Search.
+ * Groups: the groups you belong to, live from Firestore. Groups are invite-only:
+ * members add their friends from each group's page. "New group" (bottom-right)
+ * opens a dialog that creates one.
  */
 @Composable
 fun GroupsScreen(
@@ -73,9 +71,6 @@ fun GroupsScreen(
     onCreateGroup: (name: String) -> Unit,
     onDismissCreateDialog: () -> Unit,
     onCreatedMessageShown: () -> Unit,
-    onAcceptInvite: (Invite) -> Unit,
-    onDeclineInvite: (Invite) -> Unit,
-    onInviteMessageShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -85,17 +80,6 @@ fun GroupsScreen(
         if (createdMessage != null) {
             snackbarHostState.showSnackbar(createdMessage)
             onCreatedMessageShown()
-        }
-    }
-    val inviteMessage = when {
-        uiState.inviteErrorRes != null -> stringResource(uiState.inviteErrorRes)
-        uiState.joinedGroupName != null -> stringResource(R.string.groups_joined, uiState.joinedGroupName)
-        else -> null
-    }
-    LaunchedEffect(inviteMessage) {
-        if (inviteMessage != null) {
-            snackbarHostState.showSnackbar(inviteMessage)
-            onInviteMessageShown()
         }
     }
 
@@ -139,30 +123,13 @@ fun GroupsScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                uiState.groups.isEmpty() && uiState.invites.isEmpty() ->
-                    EmptyGroups(modifier = Modifier.fillMaxSize())
+                uiState.groups.isEmpty() -> EmptyGroups(modifier = Modifier.fillMaxSize())
                 else -> LazyColumn(
                     // Extra bottom padding so the last card can scroll clear of the FAB.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (uiState.invites.isNotEmpty()) {
-                        item(key = "invites-header") { SectionHeader(R.string.groups_invitations) }
-                        items(uiState.invites, key = { "invite-${it.id}" }) { invite ->
-                            InviteCard(
-                                invite = invite,
-                                isResponding = uiState.respondingInviteId == invite.id,
-                                // One response at a time, so a double tap can't fire twice.
-                                enabled = uiState.respondingInviteId == null,
-                                onAccept = { onAcceptInvite(invite) },
-                                onDecline = { onDeclineInvite(invite) }
-                            )
-                        }
-                        if (uiState.groups.isNotEmpty()) {
-                            item(key = "groups-header") { SectionHeader(R.string.groups_your_groups) }
-                        }
-                    }
                     items(uiState.groups, key = { it.id }) { group ->
                         GroupCard(
                             group = group,
@@ -248,48 +215,6 @@ private fun CreateGroupDialog(
     )
 }
 
-/** An invitation: the group's name, who sent it, and Accept / Decline. */
-@Composable
-private fun InviteCard(
-    invite: Invite,
-    isResponding: Boolean,
-    enabled: Boolean,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = invite.groupName,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (invite.inviterName.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.groups_invited_by, invite.inviterName),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAccept, enabled = enabled) {
-                    LoadingButtonContent(isResponding, stringResource(R.string.groups_invite_accept))
-                }
-                OutlinedButton(onClick = onDecline, enabled = enabled) {
-                    Text(stringResource(R.string.groups_invite_decline))
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun GroupCard(
     group: Group,
@@ -330,18 +255,6 @@ private fun GroupCard(
 }
 
 @Composable
-private fun SectionHeader(@StringRes textRes: Int) {
-    Text(
-        text = stringResource(textRes),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .padding(top = 8.dp, start = 8.dp)
-            .semantics { heading() }
-    )
-}
-
-@Composable
 private fun EmptyGroups(modifier: Modifier = Modifier) {
     Box(contentAlignment = Alignment.Center, modifier = modifier.padding(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -360,14 +273,11 @@ private fun EmptyGroups(modifier: Modifier = Modifier) {
     }
 }
 
-// Sample data is for previews only; the real app loads groups and invites from Firestore.
+// Sample data is for previews only; the real app loads groups from Firestore.
 private val previewGroups = listOf(
     Group("me", "Me", 1),
     Group("1", "Fun Group 1", 13),
     Group("2", "Mobile Apps", 24),
-)
-private val previewInvites = listOf(
-    Invite("3_me", "3", "Climbing Club", "alex"),
 )
 
 @Preview(showBackground = true, showSystemUi = true)
@@ -378,16 +288,13 @@ private fun GroupsScreenPreview() {
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.GROUPS, onTabSelected = {}) }
         ) { padding ->
             GroupsScreen(
-                uiState = GroupsUiState(groups = previewGroups, invites = previewInvites, isLoading = false),
+                uiState = GroupsUiState(groups = previewGroups, isLoading = false),
                 onGroupClick = {},
                 onMembersClick = {},
                 onNewGroupClick = {},
                 onCreateGroup = {},
                 onDismissCreateDialog = {},
                 onCreatedMessageShown = {},
-                onAcceptInvite = {},
-                onDeclineInvite = {},
-                onInviteMessageShown = {},
                 modifier = Modifier.padding(padding)
             )
         }
@@ -409,9 +316,6 @@ private fun GroupsScreenCreateDialogDarkPreview() {
                 onCreateGroup = {},
                 onDismissCreateDialog = {},
                 onCreatedMessageShown = {},
-                onAcceptInvite = {},
-                onDeclineInvite = {},
-                onInviteMessageShown = {},
                 modifier = Modifier.padding(padding)
             )
         }

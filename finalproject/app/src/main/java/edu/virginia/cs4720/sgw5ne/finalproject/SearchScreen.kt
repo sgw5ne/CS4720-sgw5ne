@@ -1,27 +1,26 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -39,42 +38,39 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import edu.virginia.cs4720.sgw5ne.finalproject.data.Group
+import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRequest
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
- * Search: find people by username, then "Invite" one of them to a group you're in.
- * Groups are invite-only, so this is how new members get in.
+ * Search: find people by username and add them as friends.
+ * With nothing typed, it shows friend requests (received and sent) and your friends.
+ * Friends can then be added to groups from each group's page.
  */
 @Composable
 fun SearchScreen(
     uiState: SearchUiState,
     onQueryChange: (String) -> Unit,
-    onInviteClick: (UserSummary) -> Unit,
-    onGroupSelected: (Group) -> Unit,
-    onDismissInviteDialog: () -> Unit,
-    onSentInviteShown: () -> Unit,
+    onAddFriend: (UserSummary) -> Unit,
+    onAcceptRequest: (UserSummary) -> Unit,
+    onDeclineRequest: (FriendRequest) -> Unit,
+    onCancelRequest: (FriendRequest) -> Unit,
+    onActionErrorShown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val sentMessage = uiState.sentInvite?.let {
-        stringResource(R.string.search_invite_sent, it.username, it.groupName)
-    }
-    LaunchedEffect(sentMessage) {
-        if (sentMessage != null) {
-            snackbarHostState.showSnackbar(sentMessage)
-            onSentInviteShown()
+    val errorMessage = uiState.actionErrorRes?.let { stringResource(it) }
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
+            snackbarHostState.showSnackbar(errorMessage)
+            onActionErrorShown()
         }
     }
 
@@ -113,48 +109,121 @@ fun SearchScreen(
             Spacer(Modifier.height(12.dp))
 
             val hasQuery = uiState.query.isNotBlank()
+            val hasConnections = uiState.friends.isNotEmpty() ||
+                uiState.incomingRequests.isNotEmpty() || uiState.outgoingRequests.isNotEmpty()
             when {
-                uiState.searchErrorRes != null -> Message(
+                hasQuery && uiState.searchErrorRes != null -> Message(
                     title = stringResource(uiState.searchErrorRes),
                     body = null,
                     isError = true
                 )
-                !hasQuery -> Message(
-                    title = stringResource(R.string.search_empty_title),
-                    body = stringResource(R.string.search_empty_body)
-                )
-                uiState.results.isEmpty() && !uiState.isSearching -> Message(
+                hasQuery && uiState.results.isEmpty() && !uiState.isSearching -> Message(
                     title = stringResource(R.string.search_no_results_title),
                     body = stringResource(R.string.search_no_results_body)
+                )
+                !hasQuery && !hasConnections -> Message(
+                    title = stringResource(R.string.search_empty_title),
+                    body = stringResource(R.string.search_empty_body)
                 )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(uiState.results, key = { it.uid }) { user ->
-                        UserRow(user = user, onInviteClick = { onInviteClick(user) })
+                    if (hasQuery) {
+                        items(uiState.results, key = { "result-${it.uid}" }) { user ->
+                            PersonRow(user) {
+                                ConnectionAction(
+                                    connection = uiState.connectionWith(user.uid),
+                                    enabled = uiState.busyUid == null,
+                                    isBusy = uiState.busyUid == user.uid,
+                                    onAddFriend = { onAddFriend(user) },
+                                    onAccept = { onAcceptRequest(user) }
+                                )
+                            }
+                        }
+                    } else {
+                        connections(uiState, onAcceptRequest, onDeclineRequest, onCancelRequest)
                     }
                 }
             }
         }
     }
+}
 
-    val target = uiState.inviteTarget
-    if (target != null) {
-        InviteDialog(
-            user = target,
-            groups = uiState.myGroups,
-            sendingToGroupId = uiState.sendingToGroupId,
-            errorRes = uiState.inviteErrorRes,
-            onGroupSelected = onGroupSelected,
-            onDismiss = onDismissInviteDialog
-        )
+/** With no search typed: requests you've received, requests you've sent, then your friends. */
+private fun LazyListScope.connections(
+    uiState: SearchUiState,
+    onAcceptRequest: (UserSummary) -> Unit,
+    onDeclineRequest: (FriendRequest) -> Unit,
+    onCancelRequest: (FriendRequest) -> Unit,
+) {
+    val enabled = uiState.busyUid == null
+    if (uiState.incomingRequests.isNotEmpty()) {
+        item(key = "incoming-header") { SectionHeader(R.string.search_friend_requests) }
+        items(uiState.incomingRequests, key = { "incoming-${it.id}" }) { request ->
+            PersonRow(request.user) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onDeclineRequest(request) }, enabled = enabled) {
+                        Text(stringResource(R.string.search_decline))
+                    }
+                    Button(onClick = { onAcceptRequest(request.user) }, enabled = enabled) {
+                        LoadingButtonContent(uiState.busyUid == request.user.uid, stringResource(R.string.search_accept))
+                    }
+                }
+            }
+        }
+    }
+    if (uiState.outgoingRequests.isNotEmpty()) {
+        item(key = "outgoing-header") { SectionHeader(R.string.search_sent_requests) }
+        items(uiState.outgoingRequests, key = { "outgoing-${it.id}" }) { request ->
+            PersonRow(request.user) {
+                TextButton(onClick = { onCancelRequest(request) }, enabled = enabled) {
+                    LoadingButtonContent(uiState.busyUid == request.user.uid, stringResource(R.string.search_cancel_request))
+                }
+            }
+        }
+    }
+    if (uiState.friends.isNotEmpty()) {
+        item(key = "friends-header") { SectionHeader(R.string.search_your_friends) }
+        items(uiState.friends, key = { "friend-${it.uid}" }) { friend ->
+            PersonRow(friend, action = null)
+        }
+    }
+}
+
+/** The button (or label) for someone in the search results. */
+@Composable
+private fun ConnectionAction(
+    connection: Connection,
+    enabled: Boolean,
+    isBusy: Boolean,
+    onAddFriend: () -> Unit,
+    onAccept: () -> Unit,
+) {
+    when (connection) {
+        Connection.NONE -> OutlinedButton(onClick = onAddFriend, enabled = enabled) {
+            LoadingButtonContent(isBusy, stringResource(R.string.search_add_friend))
+        }
+        Connection.REQUEST_RECEIVED -> Button(onClick = onAccept, enabled = enabled) {
+            LoadingButtonContent(isBusy, stringResource(R.string.search_accept))
+        }
+        Connection.REQUEST_SENT -> StatusLabel(R.string.search_requested)
+        Connection.FRIENDS -> StatusLabel(R.string.search_friends)
     }
 }
 
 @Composable
-private fun UserRow(user: UserSummary, onInviteClick: () -> Unit) {
+private fun StatusLabel(@StringRes textRes: Int) {
+    Text(
+        text = stringResource(textRes),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary
+    )
+}
+
+@Composable
+private fun PersonRow(user: UserSummary, action: (@Composable () -> Unit)?) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.large,
@@ -170,80 +239,20 @@ private fun UserRow(user: UserSummary, onInviteClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            trailingContent = {
-                OutlinedButton(onClick = onInviteClick) {
-                    Text(stringResource(R.string.search_invite))
-                }
-            }
+            trailingContent = action
         )
     }
 }
 
-/** Pick which of your groups to invite [user] to. Groups they're already in are shown but disabled. */
 @Composable
-private fun InviteDialog(
-    user: UserSummary,
-    groups: List<Group>,
-    sendingToGroupId: String?,
-    errorRes: Int?,
-    onGroupSelected: (Group) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.search_invite_title, user.username)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                if (groups.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.search_invite_no_groups),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                groups.forEachIndexed { index, group ->
-                    if (index > 0) HorizontalDivider()
-                    val alreadyMember = user.uid in group.memberIds
-                    val isSending = sendingToGroupId == group.id
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                        headlineContent = {
-                            Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        supportingContent = {
-                            Text(
-                                if (alreadyMember) stringResource(R.string.search_invite_already_member)
-                                else pluralStringResource(R.plurals.groups_member_count, group.memberCount, group.memberCount)
-                            )
-                        },
-                        trailingContent = {
-                            TextButton(
-                                onClick = { onGroupSelected(group) },
-                                enabled = !alreadyMember && sendingToGroupId == null,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                LoadingButtonContent(isSending, stringResource(R.string.search_invite))
-                            }
-                        }
-                    )
-                }
-                if (errorRes != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(errorRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = sendingToGroupId == null) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
+private fun SectionHeader(@StringRes textRes: Int) {
+    Text(
+        text = stringResource(textRes),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(top = 8.dp, start = 8.dp)
+            .semantics { heading() }
     )
 }
 
@@ -268,30 +277,31 @@ private fun Message(title: String, body: String?, isError: Boolean = false) {
     }
 }
 
-// Sample data is for previews only; the real app searches Firestore.
-private val previewUsers = listOf(
-    UserSummary("a", "alex"),
-    UserSummary("b", "alexandra.k"),
-)
-private val previewGroups = listOf(
-    Group("1", "Fun Group 1", 13, memberIds = listOf("a")),
-    Group("2", "Mobile Apps", 24),
-)
+// Sample data is for previews only; the real app reads Firestore.
+private val alex = UserSummary("a", "alex")
+private val sam = UserSummary("b", "sam_r")
+private val jordan = UserSummary("c", "jordan.k")
 
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
-private fun SearchScreenPreview() {
+private fun SearchScreenResultsPreview() {
     FinalprojectTheme {
         Scaffold(
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.SEARCH, onTabSelected = {}) }
         ) { padding ->
             SearchScreen(
-                uiState = SearchUiState(query = "ale", results = previewUsers),
+                uiState = SearchUiState(
+                    query = "a",
+                    results = listOf(alex, sam, jordan),
+                    friends = listOf(alex),
+                    outgoingRequests = listOf(FriendRequest("me_b", sam, isIncoming = false)),
+                ),
                 onQueryChange = {},
-                onInviteClick = {},
-                onGroupSelected = {},
-                onDismissInviteDialog = {},
-                onSentInviteShown = {},
+                onAddFriend = {},
+                onAcceptRequest = {},
+                onDeclineRequest = {},
+                onCancelRequest = {},
+                onActionErrorShown = {},
                 modifier = Modifier.padding(padding)
             )
         }
@@ -300,23 +310,23 @@ private fun SearchScreenPreview() {
 
 @Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun SearchScreenInviteDialogDarkPreview() {
+private fun SearchScreenConnectionsDarkPreview() {
     FinalprojectTheme(darkTheme = true) {
         Scaffold(
             bottomBar = { AppBottomBar(currentTab = TopLevelTab.SEARCH, onTabSelected = {}) }
         ) { padding ->
             SearchScreen(
                 uiState = SearchUiState(
-                    query = "ale",
-                    results = previewUsers,
-                    myGroups = previewGroups,
-                    inviteTarget = previewUsers.first()
+                    friends = listOf(alex),
+                    incomingRequests = listOf(FriendRequest("c_me", jordan, isIncoming = true)),
+                    outgoingRequests = listOf(FriendRequest("me_b", sam, isIncoming = false)),
                 ),
                 onQueryChange = {},
-                onInviteClick = {},
-                onGroupSelected = {},
-                onDismissInviteDialog = {},
-                onSentInviteShown = {},
+                onAddFriend = {},
+                onAcceptRequest = {},
+                onDeclineRequest = {},
+                onCancelRequest = {},
+                onActionErrorShown = {},
                 modifier = Modifier.padding(padding)
             )
         }

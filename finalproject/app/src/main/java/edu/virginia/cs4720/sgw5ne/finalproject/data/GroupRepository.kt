@@ -63,7 +63,7 @@ class GroupRepository(
 
     /**
      * Creates an invite-only group with the current user as its owner, only admin and only member.
-     * Others join by accepting an invite (see [InviteRepository]).
+     * Members add their friends to it from the group page (see [addMember]).
      */
     suspend fun createGroup(name: String): String {
         val uid = auth.currentUser?.uid ?: error("Must be signed in to create a group")
@@ -78,6 +78,11 @@ class GroupRepository(
             )
         ).await()
         return doc.id
+    }
+
+    /** Adds one of the current user's friends to a group they're in (the rules check the friendship). */
+    suspend fun addMember(groupId: String, uid: String) {
+        groups.document(groupId).update("memberIds", FieldValue.arrayUnion(uid)).await()
     }
 
     private fun DocumentSnapshot.toGroup(): Group? {
