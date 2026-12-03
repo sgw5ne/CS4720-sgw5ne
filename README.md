@@ -36,3 +36,12 @@ auto-deletion after a few months and a button to clear everything. For consent, 
 actually go to use step counting, explains why in one sentence, and still works fine if you say no.
 
 Homework 3 AI Usage: AI was primarily used with implementing the database and helping with debugging code as well as figuring out the workflow necessary for the app. All AI generated code was hand reviewed as it was written in, with written test cases made for this homework to ensure functionality.
+
+# Final Project
+The final project is in the folder labeled "finalproject".
+
+## Firebase setup
+`finalproject/app/google-services.json` is not committed because it contains the Firebase project's API key.
+To build the app, download it from the Firebase console (Project settings → Your apps → Android app
+`edu.virginia.cs4720.sgw5ne.finalproject` → google-services.json) and place it in `finalproject/app/`.
+The Firestore security rules are in `finalproject/firestore.rules`.
