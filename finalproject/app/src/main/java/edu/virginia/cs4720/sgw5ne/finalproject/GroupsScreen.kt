@@ -71,7 +71,8 @@ fun GroupsScreen(
     onCreateGroup: (name: String) -> Unit,
     onDismissCreateDialog: () -> Unit,
     onCreatedMessageShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCreateNameChange: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val createdMessage = uiState.createdGroupName?.let { stringResource(R.string.groups_created, it) }
@@ -92,6 +93,7 @@ fun GroupsScreen(
                 onClick = onNewGroupClick,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
                 text = { Text(stringResource(R.string.groups_new_group)) },
+                modifier = Modifier.fabLabel(stringResource(R.string.groups_new_group)),
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary
             )
@@ -147,6 +149,7 @@ fun GroupsScreen(
             isCreating = uiState.isCreating,
             errorRes = uiState.createErrorRes,
             onCreate = onCreateGroup,
+            onNameChange = onCreateNameChange,
             onDismiss = onDismissCreateDialog
         )
     }
@@ -158,6 +161,7 @@ private fun CreateGroupDialog(
     isCreating: Boolean,
     @StringRes errorRes: Int?,
     onCreate: (name: String) -> Unit,
+    onNameChange: () -> Unit,
     onDismiss: () -> Unit
 ) {
     // rememberSaveable so a half-typed name survives rotation.
@@ -170,7 +174,7 @@ private fun CreateGroupDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { name = it; onNameChange() },
                     label = { Text(stringResource(R.string.groups_field_name)) },
                     supportingText = {
                         Text(stringResource(R.string.groups_name_counter, name.trim().length, GroupRepository.MAX_NAME_LENGTH))

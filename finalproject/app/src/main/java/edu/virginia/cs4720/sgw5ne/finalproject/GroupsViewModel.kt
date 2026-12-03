@@ -48,6 +48,11 @@ class GroupsViewModel(
         _uiState.update { it.copy(showCreateDialog = true, createErrorRes = null) }
     }
 
+    /** The name was edited: an error about the old name no longer applies. */
+    fun createNameChanged() {
+        if (_uiState.value.createErrorRes != null) _uiState.update { it.copy(createErrorRes = null) }
+    }
+
     fun dismissCreateDialog() {
         // Don't let the dialog close mid-request; the result would have nowhere to show.
         if (_uiState.value.isCreating) return

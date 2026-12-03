@@ -86,7 +86,8 @@ fun AvailabilityScreen(
             ExtendedFloatingActionButton(
                 onClick = onNewBlockClick,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
-                text = { Text(stringResource(R.string.availability_new)) }
+                text = { Text(stringResource(R.string.availability_new)) },
+                modifier = Modifier.fabLabel(stringResource(R.string.availability_new))
             )
         },
         contentWindowInsets = WindowInsets(0)

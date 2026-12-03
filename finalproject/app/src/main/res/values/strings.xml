@@ -10,6 +10,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_done">Done</string>
     <string name="action_ok">OK</string>
+    <string name="time_just_now">Just now</string>
 
     <!-- Form fields -->
     <string name="field_password">Password</string>
@@ -253,6 +254,7 @@
     <string name="chat_photo">Photo</string>
     <string name="chat_open_photo">Open photo</string>
     <string name="chat_preview_photo">📷 Photo</string>
+    <string name="chat_preview_photo_caption">📷 %1$s</string>
     <string name="chat_preview_voice">🎤 Voice note</string>
     <string name="chat_record_voice">Record a voice note</string>
     <string name="chat_voice_recording">Recording %1$s</string>
@@ -265,7 +267,8 @@
     <string name="chat_mic_permission_title">Microphone access needed</string>
     <string name="chat_mic_permission_body">To record voice notes, allow the app to use your microphone. It\'s only used while you\'re recording.</string>
     <string name="chat_mic_try_again">Try again</string>
-    <string name="chat_mic_open_settings">Open settings</string>
+    <string name="chat_mic_blocked_body">Microphone access is turned off for this app. To record voice notes, turn it on in Settings, under Permissions.</string>
+    <string name="action_open_settings">Open settings</string>
     <string name="chat_sending">Sending…</string>
     <string name="chat_not_sent">Message not sent. Try again.</string>
     <string name="chat_too_long">Messages can be up to 1000 characters.</string>
@@ -337,7 +340,7 @@
     <string name="group_delete">Delete group</string>
     <string name="group_delete_title">Delete %1$s?</string>
     <string name="group_delete_body">This deletes the group for everyone: its events and their photos, its chat and pending invites. It can\'t be undone.</string>
-    <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos included.</string>
+    <string name="group_no_past_events">No past events yet. Events move here once they end, photos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>
     <string name="group_unknown_member">Unknown member</string>
@@ -403,6 +406,7 @@
     <string name="camera_unavailable">No camera is available on this device.</string>
     <string name="camera_permission_needed">To take photos here, allow camera access.</string>
     <string name="camera_allow">Allow camera</string>
+    <string name="camera_permission_blocked">Camera access is turned off for this app. To take photos here, turn it on in Settings, under Permissions.</string>
     <string name="event_media_empty">Nothing shared yet. Add photos for everyone in the group to see.</string>
     <string name="event_media_uploading">Adding %1$d of %2$d…</string>
     <string name="event_media_keep_open">Keep this screen open until it\'s done.</string>

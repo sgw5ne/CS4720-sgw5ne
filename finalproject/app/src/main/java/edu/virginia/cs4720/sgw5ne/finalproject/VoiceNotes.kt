@@ -2,6 +2,7 @@ package edu.virginia.cs4720.sgw5ne.finalproject
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.util.Log
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,23 +45,32 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Plays voice notes, one at a time: starting one stops any other. The audio is downloaded from
- * Firestore the first time, saved in the cache, then played from there.
+ * Plays voice notes, one at a time: starting one stops any other. Pause keeps your place, and
+ * play carries on from there. The audio is downloaded from Firestore the first time, saved in
+ * the cache, then played from there.
  */
 object VoicePlayback {
     private var player: MediaPlayer? = null
     private val _playing = MutableStateFlow<String?>(null)
-    /** The audio path playing now, if any. */
+    /** The voice note loaded now (playing or paused), if any. */
     val playing = _playing.asStateFlow()
+    private val _paused = MutableStateFlow(false)
+    /** The loaded voice note is paused. */
+    val paused = _paused.asStateFlow()
     private val _loading = MutableStateFlow<String?>(null)
     /** The audio path being downloaded to play, if any. */
     val loading = _loading.asStateFlow()
 
-    /** Plays [audioPath], or stops it if it's the one playing. */
+    /** Plays [audioPath]; if it's the one loaded, pauses or resumes it. */
     suspend fun toggle(context: Context, audioPath: String) {
-        if (_playing.value == audioPath) {
-            stop()
-            return
+        val current = player
+        if (_playing.value == audioPath && current != null) {
+            // Pause / resume. If the player has failed, start this one again from the top.
+            val ok = runCatching { if (_paused.value) current.start() else current.pause() }.isSuccess
+            if (ok) {
+                _paused.value = !_paused.value
+                return
+            }
         }
         stop()
         _loading.value = audioPath
@@ -70,13 +80,27 @@ object VoicePlayback {
                 val bytes = PhotoStore.load(FirebaseFirestore.getInstance(), audioPath) ?: return
                 withContext(Dispatchers.IO) { file.writeBytes(bytes) }
             }
-            player = MediaPlayer().apply {
-                setDataSource(file.absolutePath)
-                prepare()
-                setOnCompletionListener { stop() }
-                start()
+            val newPlayer = MediaPlayer()
+            try {
+                newPlayer.setDataSource(file.absolutePath)
+                newPlayer.prepare()
+            } catch (e: Exception) {
+                // A damaged cached copy: drop it so the next try downloads it again.
+                newPlayer.release()
+                file.delete()
+                throw e
             }
+            // Only react to this player, not one that has since been replaced.
+            newPlayer.setOnCompletionListener { if (player === it) stop() }
+            newPlayer.setOnErrorListener { mp, what, extra ->
+                Log.w(TAG, "Playback error $what/$extra")
+                if (player === mp) stop()
+                true
+            }
+            newPlayer.start()
+            player = newPlayer
             _playing.value = audioPath
+            _paused.value = false
         } finally {
             _loading.value = null
         }
@@ -86,9 +110,12 @@ object VoicePlayback {
         player?.release()
         player = null
         _playing.value = null
+        _paused.value = false
     }
 
     fun positionMs(): Long = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: 0L
+
+    private const val TAG = "VoicePlayback"
 }
 
 /** "1:05" */
@@ -103,16 +130,19 @@ fun VoiceNoteContent(voice: VoiceNote, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playingPath by VoicePlayback.playing.collectAsState()
+    val paused by VoicePlayback.paused.collectAsState()
     val loadingPath by VoicePlayback.loading.collectAsState()
-    val isPlaying = playingPath == voice.audioPath
+    // Loaded = playing or paused part-way; the bar and time keep their place while paused.
+    val isLoaded = playingPath == voice.audioPath
+    val isPlaying = isLoaded && !paused
     val isLoading = loadingPath == voice.audioPath
     var positionMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isLoaded, isPlaying) {
         while (isPlaying) {
             positionMs = VoicePlayback.positionMs()
             delay(100)
         }
-        positionMs = 0L
+        positionMs = if (isLoaded) VoicePlayback.positionMs() else 0L
     }
     val duration = voice.durationMs.coerceAtLeast(1L)
 
@@ -138,7 +168,7 @@ fun VoiceNoteContent(voice: VoiceNote, modifier: Modifier = Modifier) {
             modifier = Modifier.width(120.dp)
         )
         Text(
-            text = formatDuration(if (isPlaying) positionMs else voice.durationMs),
+            text = formatDuration(if (isLoaded) positionMs else voice.durationMs),
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(start = 8.dp)
         )

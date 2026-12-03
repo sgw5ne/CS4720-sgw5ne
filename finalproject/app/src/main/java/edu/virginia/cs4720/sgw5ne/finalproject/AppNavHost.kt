@@ -397,6 +397,7 @@ fun AppNavHost(
                 onNewGroupClick = viewModel::openCreateDialog,
                 onCreateGroup = viewModel::createGroup,
                 onDismissCreateDialog = viewModel::dismissCreateDialog,
+                onCreateNameChange = viewModel::createNameChanged,
                 onCreatedMessageShown = viewModel::onCreatedMessageShown
             )
         }

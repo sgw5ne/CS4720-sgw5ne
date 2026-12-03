@@ -1,7 +1,6 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import android.net.Uri
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -251,7 +250,7 @@ private fun MediaViewer(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = DateUtils.getRelativeTimeSpanString(current.createdMillis).toString(),
+                                text = relativeTime(current.createdMillis),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }

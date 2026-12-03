@@ -1,5 +1,7 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -326,7 +328,9 @@ private enum class Picker { NONE, DATE, START, END }
 
 /**
  * Looks like a text field but opens a picker when tapped. A transparent overlay takes
- * the tap so the keyboard never opens; TalkBack hears it as a button named by the label.
+ * the tap so the keyboard never opens. For TalkBack (and UI tests) the overlay is the one
+ * element: a button named by the label and current value, e.g. "Date, Dec 3, 2026"; the
+ * read-only text field underneath is hidden from accessibility.
  */
 @Composable
 internal fun PickerField(
@@ -346,12 +350,13 @@ internal fun PickerField(
             singleLine = true,
             label = { Text(label) },
             trailingIcon = icon?.let { { Icon(it, contentDescription = null) } },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics { }
         )
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+                .semantics { contentDescription = if (value.isBlank()) label else "$label, $value" }
         )
     }
 }

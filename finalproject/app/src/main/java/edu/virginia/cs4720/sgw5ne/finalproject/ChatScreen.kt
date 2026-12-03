@@ -338,7 +338,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { micDeniedDialog = false },
             title = { Text(stringResource(R.string.chat_mic_permission_title)) },
-            text = { Text(stringResource(R.string.chat_mic_permission_body)) },
+            text = { Text(stringResource(if (micBlocked) R.string.chat_mic_blocked_body else R.string.chat_mic_permission_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     micDeniedDialog = false
@@ -351,7 +351,7 @@ fun ChatScreen(
                         micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }) {
-                    Text(stringResource(if (micBlocked) R.string.chat_mic_open_settings else R.string.chat_mic_try_again))
+                    Text(stringResource(if (micBlocked) R.string.action_open_settings else R.string.chat_mic_try_again))
                 }
             },
             dismissButton = {

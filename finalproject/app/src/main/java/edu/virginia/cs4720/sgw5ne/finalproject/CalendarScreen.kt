@@ -91,6 +91,7 @@ fun CalendarScreen(
                 onClick = onAddEventClick,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
                 text = { Text(stringResource(R.string.profile_add_event)) },
+                modifier = Modifier.fabLabel(stringResource(R.string.profile_add_event)),
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary
             )

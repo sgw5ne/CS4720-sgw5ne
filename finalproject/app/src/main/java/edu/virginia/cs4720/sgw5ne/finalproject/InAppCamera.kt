@@ -2,8 +2,11 @@ package edu.virginia.cs4720.sgw5ne.finalproject
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -60,7 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
@@ -99,11 +105,21 @@ fun InAppCamera(
     startWithFront: Boolean = false,
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     var hasCamera by remember { mutableStateOf(MediaCapture.canUseCamera(context)) }
     var askedCamera by rememberSaveable { mutableStateOf(false) }
+    // After "Don't allow" twice (or "don't ask again"), Android won't show the prompt any more:
+    // then the only way is the app's page in Settings.
+    var cameraBlocked by rememberSaveable { mutableStateOf(false) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasCamera = it
         askedCamera = true
+        cameraBlocked = !it && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+    // Coming back from Settings: pick up a permission granted there.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCamera = MediaCapture.canUseCamera(context)
     }
     // Ask straight away the first time; after a "no", explain and offer to ask again.
     DisposableEffect(Unit) {
@@ -134,7 +150,17 @@ fun InAppCamera(
                     }
                 )
                 !hasCamera -> PermissionNeeded(
-                    onAsk = { cameraPermission.launch(Manifest.permission.CAMERA) },
+                    blocked = cameraBlocked,
+                    onAsk = {
+                        if (cameraBlocked) {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } else {
+                            cameraPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    },
                     onClose = onDismiss
                 )
                 else -> CameraViewfinder(
@@ -148,19 +174,19 @@ fun InAppCamera(
 }
 
 @Composable
-private fun PermissionNeeded(onAsk: () -> Unit, onClose: () -> Unit) {
+private fun PermissionNeeded(blocked: Boolean, onAsk: () -> Unit, onClose: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         modifier = Modifier.fillMaxSize().padding(32.dp)
     ) {
         Text(
-            stringResource(R.string.camera_permission_needed),
+            stringResource(if (blocked) R.string.camera_permission_blocked else R.string.camera_permission_needed),
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White
         )
         Button(onClick = onAsk, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.camera_allow))
+            Text(stringResource(if (blocked) R.string.action_open_settings else R.string.camera_allow))
         }
         OutlinedButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.action_cancel), color = Color.White)

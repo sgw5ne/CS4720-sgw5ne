@@ -158,7 +158,7 @@ class ChatRepository(
                     title = group.name,
                     lastMessage = last?.text,
                     lastSenderName = last?.senderId?.let { names[it] }.orEmpty(),
-                    lastIsPhoto = last?.media != null && last.text.isBlank(),
+                    lastIsPhoto = last?.media != null,
                     lastIsVoice = last?.voice != null,
                     lastFromMe = last?.senderId == me,
                     lastMillis = last?.sentMillis,

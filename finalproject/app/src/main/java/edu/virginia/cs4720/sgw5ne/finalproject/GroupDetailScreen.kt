@@ -125,6 +125,7 @@ fun GroupDetailScreen(
                     onClick = onNewEventClick,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
                     text = { Text(stringResource(R.string.group_new_event)) },
+                    modifier = Modifier.fabLabel(stringResource(R.string.group_new_event)),
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary
                 )

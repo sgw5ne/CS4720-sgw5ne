@@ -91,6 +91,7 @@ fun CategoriesScreen(
                 onClick = onNewCategoryClick,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) }, // label says it
                 text = { Text(stringResource(R.string.categories_new)) },
+                modifier = Modifier.fabLabel(stringResource(R.string.categories_new)),
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary
             )

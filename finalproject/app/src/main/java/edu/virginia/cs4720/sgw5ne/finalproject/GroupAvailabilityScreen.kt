@@ -217,7 +217,7 @@ fun GroupAvailabilityScreen(
 private fun updatedText(updatedMillis: Long): String? {
     val age = System.currentTimeMillis() - updatedMillis
     return if (age < DateUtils.DAY_IN_MILLIS) null
-    else stringResource(R.string.group_availability_updated, DateUtils.getRelativeTimeSpanString(updatedMillis).toString())
+    else stringResource(R.string.group_availability_updated, relativeTime(updatedMillis))
 }
 
 /** A member's busy, flexible and available times for the whole day, as text. */
