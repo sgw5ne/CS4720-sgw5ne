@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Photos and videos for events can come from the camera, but the app works without one. -->
+    <!-- The in-app camera takes photos for events and chats; the app works without one. -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <application
         android:allowBackup="true"
@@ -27,7 +28,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Lets the camera app write photos and videos into our cache for upload. -->
+        <!-- Hands photos taken in the in-app camera (saved in our cache) to the code that saves them. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

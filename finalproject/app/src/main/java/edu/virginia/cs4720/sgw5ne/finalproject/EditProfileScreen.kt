@@ -137,7 +137,7 @@ private fun EditProfileForm(
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(contentAlignment = Alignment.Center) {
-            ProfileAvatar(profile.username, profile.photoUrl, size = 112)
+            ProfileAvatar(profile.username, uiState.photo, size = 112)
             if (uiState.isChangingPhoto) CircularProgressIndicator()
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,9 +146,9 @@ private fun EditProfileForm(
                 enabled = !uiState.isChangingPhoto,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text(stringResource(if (profile.photoUrl == null) R.string.edit_profile_add_photo else R.string.edit_profile_change_photo))
+                Text(stringResource(if (uiState.photo == null) R.string.edit_profile_add_photo else R.string.edit_profile_change_photo))
             }
-            if (profile.photoUrl != null) {
+            if (uiState.photo != null) {
                 TextButton(
                     onClick = onRemovePhoto,
                     enabled = !uiState.isChangingPhoto,

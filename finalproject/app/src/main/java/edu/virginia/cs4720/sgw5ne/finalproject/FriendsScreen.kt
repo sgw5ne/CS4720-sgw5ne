@@ -135,6 +135,7 @@ fun FriendsScreen(
                     ) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            leadingContent = { UserAvatar(friend.uid, friend.username) },
                             headlineContent = {
                                 Text(
                                     text = stringResource(R.string.profile_handle, friend.username),

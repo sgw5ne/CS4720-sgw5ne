@@ -124,18 +124,25 @@ fun MessagesScreen(
 private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
     val isGroup = chat.key is ChatKey.Group
     val title = if (isGroup) chat.title else stringResource(R.string.profile_handle, chat.title)
+    // A photo with no caption reads as "Photo".
+    val lastText = if (chat.lastIsPhoto) stringResource(R.string.chat_preview_photo) else chat.lastMessage
     val preview = when {
-        chat.lastMessage == null -> stringResource(R.string.messages_no_messages_yet)
+        lastText == null -> stringResource(R.string.messages_no_messages_yet)
         chat.awaitingAcceptance -> stringResource(R.string.messages_request_pending)
-        chat.lastFromMe -> stringResource(R.string.messages_preview_you, chat.lastMessage)
+        chat.lastFromMe -> stringResource(R.string.messages_preview_you, lastText)
         isGroup && chat.lastSenderName.isNotBlank() ->
-            stringResource(R.string.messages_preview_sender, chat.lastSenderName, chat.lastMessage)
-        else -> chat.lastMessage
+            stringResource(R.string.messages_preview_sender, chat.lastSenderName, lastText)
+        else -> lastText
     }
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-        leadingContent = { InitialsAvatar(chat.title) },
+        leadingContent = {
+            when (val key = chat.key) {
+                is ChatKey.Direct -> UserAvatar(key.otherUid, chat.title, size = 48)
+                is ChatKey.Group -> InitialsAvatar(chat.title)
+            }
+        },
         headlineContent = {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -206,7 +213,7 @@ fun MessageRequestsScreen(
                     ListItem(
                         modifier = Modifier.clickable(onClick = { onRequestClick(request) }),
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                        leadingContent = { InitialsAvatar(request.from.username) },
+                        leadingContent = { UserAvatar(request.from.uid, request.from.username, size = 48) },
                         headlineContent = {
                             Text(
                                 stringResource(R.string.profile_handle, request.from.username),
@@ -248,7 +255,7 @@ private fun NewMessageDialog(
                 LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
                     items(friends, key = { it.uid }) { friend ->
                         ListItem(
-                            leadingContent = { InitialsAvatar(friend.username, size = 40) },
+                            leadingContent = { UserAvatar(friend.uid, friend.username) },
                             headlineContent = { Text(stringResource(R.string.profile_handle, friend.username)) },
                             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                             modifier = Modifier.clickable { onPick(friend) }

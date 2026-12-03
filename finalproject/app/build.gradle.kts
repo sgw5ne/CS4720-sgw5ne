@@ -53,12 +53,13 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
-    implementation(libs.firebase.storage)
-    // Event photos and videos: thumbnails and full-size images, and video playback.
+    // Showing photos (events, chats, profile pictures).
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui)
+    // The in-app camera (photos for events and chats).
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     implementation(libs.kotlinx.coroutines.play.services)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     testImplementation(libs.junit)

@@ -1,5 +1,8 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfilePhotos
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +116,7 @@ fun UserProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        ProfileAvatar(uiState.username, uiState.profile?.photoUrl, size = 96)
+                        UserAvatar(uiState.uid, uiState.username, size = 96, live = true)
                         ProfileNames(profile = uiState.profile, username = uiState.username)
                         if (uiState.connection == Connection.FRIENDS) {
                             Text(
@@ -185,7 +188,8 @@ fun UserProfileScreen(
                     items(uiState.theirFriends, key = { "friend-${it.uid}" }) { friend ->
                         LinkRow(
                             text = stringResource(R.string.profile_handle, friend.username),
-                            onClick = { onUserClick(friend) }
+                            onClick = { onUserClick(friend) },
+                            leading = { UserAvatar(friend.uid, friend.username) }
                         )
                     }
                 }
@@ -246,7 +250,7 @@ private fun Header(textRes: Int) {
 }
 
 @Composable
-private fun LinkRow(text: String, onClick: () -> Unit) {
+private fun LinkRow(text: String, onClick: () -> Unit, leading: (@Composable () -> Unit)? = null) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.large,
@@ -255,6 +259,7 @@ private fun LinkRow(text: String, onClick: () -> Unit) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             headlineContent = { Text(text, style = MaterialTheme.typography.titleMedium) },
+            leadingContent = leading,
             modifier = Modifier.clickable(onClick = onClick)
         )
     }
@@ -265,18 +270,29 @@ private fun LinkRow(text: String, onClick: () -> Unit) {
  * loads). Decorative, since the name is always shown beside it.
  */
 @Composable
-fun ProfileAvatar(name: String, photoUrl: String?, size: Int = 48, modifier: Modifier = Modifier) {
+fun ProfileAvatar(name: String, photo: ByteArray?, size: Int = 48, modifier: Modifier = Modifier) {
     Box(modifier = modifier.size(size.dp)) {
         InitialsAvatar(name, size = size)
-        if (photoUrl != null) {
+        if (photo != null) {
             AsyncImage(
-                model = photoUrl,
+                model = photo,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape).clearAndSetSemantics { }
             )
         }
     }
+}
+
+/**
+ * [uid]'s profile picture (from [ProfilePhotos]), or their initials. Lists use the shared cached
+ * copy; [live] (profile pages) listens for changes.
+ */
+@Composable
+fun UserAvatar(uid: String, name: String, size: Int = 40, modifier: Modifier = Modifier, live: Boolean = false) {
+    val photo by remember(uid, live) { if (live) ProfilePhotos.observe(uid) else ProfilePhotos.photo(uid) }
+        .collectAsState(initial = ProfilePhotos.cached(uid))
+    ProfileAvatar(name, photo, size = size, modifier = modifier)
 }
 
 /** Initials in a circle; decorative, since the name is always shown beside it. */

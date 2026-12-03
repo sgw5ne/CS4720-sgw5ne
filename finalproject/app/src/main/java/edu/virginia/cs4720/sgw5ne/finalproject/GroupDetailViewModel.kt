@@ -50,7 +50,7 @@ data class GroupDetailUiState(
     val members: List<GroupMember> = emptyList(),
     /** Today onward, soonest first. */
     val events: List<Event> = emptyList(),
-    /** Before today, most recent first, so their photos and videos stay reachable. */
+    /** Before today, most recent first, so their photos stay reachable. */
     val pastEvents: List<Event> = emptyList(),
     val isLoading: Boolean = true,
     /** Loaded, but the group doesn't exist (or you can no longer see it). */

@@ -1,6 +1,9 @@
 package edu.virginia.cs4720.sgw5ne.finalproject.data
 
+import android.content.ContentResolver
+import android.net.Uri
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -34,11 +37,20 @@ sealed interface ChatKey {
 data class ChatMessage(
     val id: String,
     val senderId: String,
+    /** The message, or a photo's caption (may be blank then). */
     val text: String,
     val sentMillis: Long,
     /** Still on its way to the server. */
     val isPending: Boolean = false,
+    /** A photo sent with it. */
+    val media: ChatMedia? = null,
 )
+
+/** A photo in a chat message: a small preview, and where the full photo is (see [PhotoStore.load]). */
+class ChatMedia(val thumb: ByteArray, val photoPath: String) {
+    override fun equals(other: Any?) = other is ChatMedia && other.photoPath == photoPath
+    override fun hashCode() = photoPath.hashCode()
+}
 
 /** A direct chat (directChats/{smallerUid}_{largerUid}). */
 data class DirectChat(
@@ -60,6 +72,8 @@ data class ChatSummary(
     val lastMessage: String?,
     /** Username of whoever sent [lastMessage] (blank if unknown). */
     val lastSenderName: String = "",
+    /** The last message is a photo with no caption. */
+    val lastIsPhoto: Boolean = false,
     val lastFromMe: Boolean = false,
     val lastMillis: Long? = null,
     val unread: Boolean = false,
@@ -134,6 +148,7 @@ class ChatRepository(
                     title = group.name,
                     lastMessage = last?.text,
                     lastSenderName = last?.senderId?.let { names[it] }.orEmpty(),
+                    lastIsPhoto = last?.media != null && last.text.isBlank(),
                     lastFromMe = last?.senderId == me,
                     lastMillis = last?.sentMillis,
                     unread = unread(key, last?.senderId, last?.sentMillis),
@@ -205,9 +220,7 @@ class ChatRepository(
 
     suspend fun sendToGroup(groupId: String, text: String) {
         val me = uid ?: error("Must be signed in")
-        groupMessages(groupId).document().set(
-            mapOf("senderId" to me, "text" to text, "createdAt" to FieldValue.serverTimestamp())
-        ).await()
+        groupMessages(groupId).document().set(messageData(me, text)).await()
     }
 
     /**
@@ -217,9 +230,58 @@ class ChatRepository(
     suspend fun sendDirect(otherUid: String, text: String) {
         val me = uid ?: error("Must be signed in")
         val ref = directChats.document(chatId(me, otherUid))
+        writeDirect(me, otherUid, ref.collection(MESSAGES).document(), messageData(me, text), preview = text)
+    }
+
+    /**
+     * Sends the photo at [uri] to [key], with an optional [caption]. The full photo is saved in
+     * groups/{groupId}/messagePhotos/{messageId} or directChats/{chatId}/messagePhotos/{messageId}
+     * and a small preview goes in the message, all in one write. In direct chats only once you're
+     * friends or the chat was accepted: message requests are text only.
+     * [preview] is what Messages shows for a direct chat when there's no caption ("Photo").
+     */
+    suspend fun sendPhoto(
+        key: ChatKey,
+        resolver: ContentResolver,
+        uri: Uri,
+        caption: String,
+        preview: String,
+    ) {
+        val me = uid ?: error("Must be signed in")
+        val photo = PhotoStore.prepare(resolver, uri)
+        val messages = when (key) {
+            is ChatKey.Group -> groupMessages(key.groupId)
+            is ChatKey.Direct -> directMessages(chatId(me, key.otherUid))
+        }
+        val message = messages.document()
+        val photoRef = messages.parent!!.collection(PHOTOS).document(message.id)
+        val photoData = mapOf("senderId" to me, PhotoStore.BYTES to PhotoStore.blob(photo.full))
+        val data = messageData(me, caption) + mapOf("type" to TYPE_IMAGE, "thumb" to PhotoStore.blob(photo.thumb))
+        when (key) {
+            is ChatKey.Group -> db.batch().apply {
+                set(photoRef, photoData)
+                set(message, data)
+            }.commit().await()
+            is ChatKey.Direct -> writeDirect(me, key.otherUid, message, data, caption.ifBlank { preview }, photoRef to photoData)
+        }
+    }
+
+    private fun messageData(me: String, text: String): Map<String, Any> =
+        mapOf("senderId" to me, "text" to text, "createdAt" to FieldValue.serverTimestamp())
+
+    /** Writes [message] to the direct chat with [otherUid], starting the chat if needed, and updates its preview. */
+    private suspend fun writeDirect(
+        me: String,
+        otherUid: String,
+        message: DocumentReference,
+        data: Map<String, Any?>,
+        preview: String,
+        alsoWrite: Pair<DocumentReference, Map<String, Any>>? = null,
+    ) {
+        val ref = directChats.document(chatId(me, otherUid))
         val exists = ref.get().await().exists()
         val last = mapOf(
-            "lastMessage" to text.take(PREVIEW_LENGTH),
+            "lastMessage" to preview.take(PREVIEW_LENGTH),
             "lastSenderId" to me,
             "lastAt" to FieldValue.serverTimestamp(),
         )
@@ -239,10 +301,8 @@ class ChatRepository(
                 ) + last
             )
         }
-        batch.set(
-            ref.collection(MESSAGES).document(),
-            mapOf("senderId" to me, "text" to text, "createdAt" to FieldValue.serverTimestamp())
-        )
+        alsoWrite?.let { (ref2, data2) -> batch.set(ref2, data2) }
+        batch.set(message, data)
         batch.commit().await()
     }
 
@@ -297,12 +357,14 @@ class ChatRepository(
         val text = doc.getString("text") ?: return null
         // A message still being sent has no server time yet: use the phone's estimate.
         val sent = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val thumb = doc.getBlob("thumb")?.toBytes()
         return ChatMessage(
             id = doc.id,
             senderId = doc.getString("senderId").orEmpty(),
             text = text,
             sentMillis = sent?.toDate()?.time ?: System.currentTimeMillis(),
             isPending = doc.metadata.hasPendingWrites(),
+            media = thumb?.let { ChatMedia(it, doc.reference.parent.parent!!.collection(PHOTOS).document(doc.id).path) },
         )
     }
 
@@ -323,6 +385,9 @@ class ChatRepository(
     companion object {
         const val DIRECT_CHATS = "directChats"
         const val MESSAGES = "messages"
+        /** Full photos sent in a chat, beside its messages (same ids). */
+        const val PHOTOS = "messagePhotos"
+        const val TYPE_IMAGE = "image"
         const val CHAT_READS = "chatReads"
         const val STATUS_ACTIVE = "active"
         const val STATUS_REQUESTED = "requested"

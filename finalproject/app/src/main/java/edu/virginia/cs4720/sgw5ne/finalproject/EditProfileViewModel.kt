@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfilePhotos
 import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
@@ -20,6 +21,8 @@ data class EditProfileUiState(
     /** Your profile as saved; null until loaded. The form starts from the first one loaded. */
     val profile: UserProfile? = null,
     val isLoading: Boolean = true,
+    /** Your profile picture, live; null = none. */
+    val photo: ByteArray? = null,
     @StringRes val loadErrorRes: Int? = null,
     val isSaving: Boolean = false,
     /** A new picture is uploading, or the old one is being removed. */
@@ -47,6 +50,9 @@ class EditProfileViewModel(application: Application) : AndroidViewModel(applicat
                 repository.observeProfile(uid)
                     .catch { e -> _uiState.update { it.copy(isLoading = false, loadErrorRes = firebaseErrorMessage(e)) } }
                     .collect { profile -> _uiState.update { it.copy(profile = profile, isLoading = false) } }
+            }
+            viewModelScope.launch {
+                ProfilePhotos.observe(uid).collect { photo -> _uiState.update { it.copy(photo = photo) } }
             }
         }
     }

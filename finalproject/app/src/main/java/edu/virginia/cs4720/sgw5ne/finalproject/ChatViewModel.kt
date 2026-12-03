@@ -2,7 +2,9 @@ package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatKey
@@ -11,7 +13,6 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.DirectChat
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
-import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.firebaseErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,8 +38,8 @@ enum class DirectState {
 data class ChatUiState(
     val title: String = "",
     val isGroup: Boolean = false,
-    /** The other person's profile picture (direct chats). */
-    val photoUrl: String? = null,
+    /** The other person (direct chats), for their picture. */
+    val otherUid: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     /** uid → username, for showing who wrote what in group chats. */
     val names: Map<String, String> = emptyMap(),
@@ -53,10 +54,18 @@ data class ChatUiState(
     @StringRes val messageRes: Int? = null,
     /** The request was deleted; the screen goes back. */
     val isClosed: Boolean = false,
-)
+    /** A photo is being prepared and sent. */
+    val isSendingPhoto: Boolean = false,
+) {
+    /** Photos: in group chats, and direct chats once you're friends or it was accepted. */
+    val canAttach: Boolean get() = isGroup || directState == DirectState.OPEN
+}
 
 /** One chat. The route gives "group" + groupId, or "dm" + the other person's uid. */
-class ChatViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
+class ChatViewModel(
+    application: Application,
+    savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
 
     private val kind: String = checkNotNull(savedStateHandle[ARG_KIND])
     private val id: String = checkNotNull(savedStateHandle[ARG_ID])
@@ -102,11 +111,7 @@ class ChatViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                     val names = repository.usernames(listOfNotNull(k.otherUid, myUid))
                     _uiState.update { it.copy(title = names[k.otherUid].orEmpty(), names = names) }
                 }
-                viewModelScope.launch {
-                    ProfileRepository().observeProfile(k.otherUid).catch { }.collect { profile ->
-                        _uiState.update { it.copy(photoUrl = profile?.photoUrl) }
-                    }
-                }
+                _uiState.update { it.copy(otherUid = k.otherUid) }
                 viewModelScope.launch {
                     repository.observeDirectChat(k.otherUid)
                         .catch { e -> _uiState.update { it.copy(loadErrorRes = firebaseErrorMessage(e)) } }
@@ -154,6 +159,36 @@ class ChatViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(messageRes = R.string.chat_not_sent) }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Sends the photo at [uri] with [caption]. Returns false (and sends nothing) if one is
+     * already sending or this chat doesn't take photos.
+     */
+    fun sendPhoto(uri: Uri, caption: String): Boolean {
+        val state = _uiState.value
+        if (state.isSendingPhoto || !state.canAttach) return false
+        if (caption.trim().length > ChatRepository.MAX_MESSAGE_LENGTH) {
+            _uiState.update { it.copy(messageRes = R.string.chat_too_long) }
+            return false
+        }
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(isSendingPhoto = true) }
+        viewModelScope.launch {
+            try {
+                repository.sendPhoto(
+                    key = key,
+                    resolver = app.contentResolver,
+                    uri = uri,
+                    caption = caption.trim(),
+                    preview = app.getString(R.string.chat_preview_photo),
+                )
+                _uiState.update { it.copy(isSendingPhoto = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSendingPhoto = false, messageRes = firebaseErrorMessage(e)) }
             }
         }
         return true

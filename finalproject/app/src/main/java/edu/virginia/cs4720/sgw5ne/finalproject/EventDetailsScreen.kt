@@ -229,7 +229,7 @@ private fun EventDetailsContent(
             }
         }
 
-        // Group events collect the group's photos and videos.
+        // Group events collect the group's photos.
         if (event.groupId != null) {
             EventMediaSection(
                 uiState = uiState,

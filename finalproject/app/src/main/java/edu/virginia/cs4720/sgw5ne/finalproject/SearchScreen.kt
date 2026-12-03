@@ -234,6 +234,7 @@ private fun PersonRow(user: UserSummary, onClick: () -> Unit, action: (@Composab
     ) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            leadingContent = { UserAvatar(user.uid, user.username) },
             headlineContent = {
                 Text(
                     text = stringResource(R.string.profile_handle, user.username),

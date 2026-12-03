@@ -196,7 +196,9 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             ) {
-                ProfileAvatar(username.orEmpty(), uiState.profile?.photoUrl, size = 96)
+                val profile = uiState.profile
+                if (profile != null) UserAvatar(profile.uid, profile.username, size = 96, live = true)
+                else InitialsAvatar(username.orEmpty(), size = 96)
                 if (username.isNullOrBlank()) {
                     Text(
                         stringResource(R.string.tab_profile),

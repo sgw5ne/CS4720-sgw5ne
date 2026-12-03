@@ -35,7 +35,6 @@
     <string name="error_network">No internet connection. Try again.</string>
     <string name="error_permission">The server refused this request.</string>
     <string name="error_generic">Something went wrong. Try again.</string>
-    <string name="error_storage_full">There\'s no storage space left for uploads.</string>
 
     <!-- Log In -->
     <string name="login_reset_sent">If an account exists for that email, a reset link is on its way.</string>
@@ -68,7 +67,7 @@
     <string name="profile_username_rules">3–20 letters, numbers, dots or underscores.</string>
     <string name="profile_delete_account">Delete account</string>
     <string name="profile_delete_title">Delete your account?</string>
-    <string name="profile_delete_body">This permanently deletes your profile, friends, calendar, events you organize (with their photos and videos), photos and videos you\'ve added, and groups only you are in. You\'ll leave your other groups. Messages you sent in chats stay. This can\'t be undone.</string>
+    <string name="profile_delete_body">This permanently deletes your profile, friends, calendar, events you organize (with their photos), photos you\'ve added, and groups only you are in. You\'ll leave your other groups. Messages you sent in chats stay. This can\'t be undone.</string>
     <string name="profile_delete_owns_groups">You own groups with other members: %1$s. Make someone else the owner, or delete those groups, first.</string>
     <string name="profile_delete_password">Your password</string>
     <string name="profile_delete_need_password">Enter your password to confirm.</string>
@@ -231,6 +230,14 @@
     <!-- Chat -->
     <string name="chat_hint">Message</string>
     <string name="chat_send">Send</string>
+    <string name="chat_attach">Attach a photo</string>
+    <string name="chat_caption_hint">Add a caption</string>
+    <string name="chat_attached_photo">Photo ready to send</string>
+    <string name="chat_remove_attachment">Remove attachment</string>
+    <string name="chat_sending_media">Sending…</string>
+    <string name="chat_photo">Photo</string>
+    <string name="chat_open_photo">Open photo</string>
+    <string name="chat_preview_photo">📷 Photo</string>
     <string name="chat_sending">Sending…</string>
     <string name="chat_not_sent">Message not sent. Try again.</string>
     <string name="chat_too_long">Messages can be up to 1000 characters.</string>
@@ -301,8 +308,8 @@
     <string name="group_owner_cant_leave">You own this group. Make someone else the owner (from their menu under Members) before leaving.</string>
     <string name="group_delete">Delete group</string>
     <string name="group_delete_title">Delete %1$s?</string>
-    <string name="group_delete_body">This deletes the group for everyone: its events, photos and videos, chat and pending invites. It can\'t be undone.</string>
-    <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos and videos included.</string>
+    <string name="group_delete_body">This deletes the group for everyone: its events and their photos, its chat and pending invites. It can\'t be undone.</string>
+    <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>
     <string name="group_unknown_member">Unknown member</string>
@@ -351,27 +358,34 @@
     <string name="event_join">Join event</string>
     <string name="event_join_note">It\'ll show up on your Profile schedule.</string>
 
-    <!-- Event photos and videos -->
-    <string name="event_media_title">Photos &amp; videos</string>
+    <!-- Event photos -->
+    <string name="event_media_title">Photos</string>
     <string name="event_media_add">Add</string>
     <string name="event_media_from_photos">Choose from photos</string>
     <string name="event_media_take_photo">Take a photo</string>
-    <string name="event_media_record_video">Record a video</string>
-    <string name="event_media_empty">Nothing shared yet. Add photos or videos for everyone in the group to see.</string>
-    <string name="event_media_uploading">Uploading %1$d of %2$d…</string>
+
+    <!-- In-app camera -->
+    <string name="camera_preview">Camera preview</string>
+    <string name="camera_take_photo">Take photo</string>
+    <string name="camera_flip">Switch between front and back camera</string>
+    <string name="camera_retake">Retake</string>
+    <string name="camera_use_photo">Use photo</string>
+    <string name="camera_review_photo">The photo you just took</string>
+    <string name="camera_failed">Couldn\'t save that. Try again.</string>
+    <string name="camera_permission_needed">To take photos here, allow camera access.</string>
+    <string name="camera_allow">Allow camera</string>
+    <string name="event_media_empty">Nothing shared yet. Add photos for everyone in the group to see.</string>
+    <string name="event_media_uploading">Adding %1$d of %2$d…</string>
     <string name="event_media_keep_open">Keep this screen open until it\'s done.</string>
     <string name="event_media_uploaded">Shared with the group</string>
-    <string name="event_media_too_large">That file is too big. Photos can be up to 20 MB and videos up to 200 MB.</string>
-    <string name="event_media_unsupported">Only photos and videos can be shared.</string>
-    <string name="event_media_no_camera_app">No camera app is available on this device.</string>
+    <string name="event_media_too_large">That photo couldn\'t be made small enough to share.</string>
+    <string name="event_media_unsupported">Only photos can be shared.</string>
     <string name="event_media_open">Open</string>
     <string name="event_media_photo_by">Photo from %1$s</string>
-    <string name="event_media_video_by">Video from %1$s</string>
     <string name="event_media_someone">Group member</string>
     <string name="event_media_close">Close</string>
     <string name="event_media_delete">Delete</string>
     <string name="event_media_delete_photo">Delete this photo?</string>
-    <string name="event_media_delete_video">Delete this video?</string>
     <string name="event_media_delete_body">It will be removed for everyone in the group.</string>
     <string name="event_leave">Leave event</string>
     <string name="event_you_are_going">You\'re going to this event.</string>

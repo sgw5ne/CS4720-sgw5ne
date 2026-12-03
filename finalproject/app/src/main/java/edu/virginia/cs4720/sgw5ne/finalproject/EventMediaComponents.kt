@@ -1,8 +1,5 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -61,36 +57,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventMedia
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventMediaRepository
-import java.io.File
-
-/** Temporary files for the camera to write photos and videos into, shared via a FileProvider. */
-object MediaCapture {
-    fun authority(context: Context) = "${context.packageName}.fileprovider"
-
-    /** A new empty file in the cache for the camera app to fill, as a content:// Uri. */
-    fun newFileUri(context: Context, isVideo: Boolean): Uri {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File.createTempFile("capture_", if (isVideo) ".mp4" else ".jpg", dir)
-        return FileProvider.getUriForFile(context, authority(context), file)
-    }
-
-    fun hasCamera(context: Context) =
-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-}
 
 /**
- * "Photos & videos" on a group event: an Add button (photo library, take a photo, record a
- * video), upload progress, and a grid of everything the group has shared. Tapping one opens it.
+ * "Photos" on a group event: an Add button (photo library, or take a photo with the in-app
+ * camera), progress while adding, and a grid of everything the group has shared. Tapping one opens it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,36 +78,11 @@ fun EventMediaSection(
     val context = LocalContext.current
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
-    // Where the camera is writing; kept across rotation and the app being stopped meanwhile.
-    var pendingCapture by rememberSaveable { mutableStateOf<String?>(null) }
-    var cameraError by rememberSaveable { mutableStateOf(false) }
 
     val pickMedia = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(EventMediaRepository.MAX_PICK)
     ) { uris -> onUpload(uris) }
-
-    val onCaptured: (Boolean) -> Unit = { saved ->
-        val uri = pendingCapture?.let(Uri::parse)
-        pendingCapture = null
-        if (uri != null) {
-            if (saved) onUpload(listOf(uri))
-            else runCatching { context.contentResolver.delete(uri, null, null) }
-        }
-    }
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), onCaptured)
-    val recordVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo(), onCaptured)
-
-    fun capture(isVideo: Boolean) {
-        val uri = MediaCapture.newFileUri(context, isVideo)
-        pendingCapture = uri.toString()
-        try {
-            if (isVideo) recordVideo.launch(uri) else takePicture.launch(uri)
-        } catch (e: ActivityNotFoundException) {
-            pendingCapture = null
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            cameraError = true
-        }
-    }
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -184,21 +134,19 @@ fun EventMediaSection(
             Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
                 SheetOption(R.string.event_media_from_photos) {
                     sheetOpen = false
-                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 if (MediaCapture.hasCamera(context)) {
-                    SheetOption(R.string.event_media_take_photo) { sheetOpen = false; capture(isVideo = false) }
-                    SheetOption(R.string.event_media_record_video) { sheetOpen = false; capture(isVideo = true) }
+                    SheetOption(R.string.event_media_take_photo) { sheetOpen = false; cameraOpen = true }
                 }
             }
         }
     }
 
-    if (cameraError) {
-        AlertDialog(
-            onDismissRequest = { cameraError = false },
-            text = { Text(stringResource(R.string.event_media_no_camera_app)) },
-            confirmButton = { TextButton(onClick = { cameraError = false }) { Text(stringResource(R.string.action_done)) } }
+    if (cameraOpen) {
+        InAppCamera(
+            onCaptured = { uri -> cameraOpen = false; onUpload(listOf(uri)) },
+            onDismiss = { cameraOpen = false }
         )
     }
 
@@ -239,10 +187,7 @@ private fun MediaGrid(media: List<EventMedia>, onClick: (EventMedia) -> Unit) {
 
 @Composable
 private fun MediaTile(item: EventMedia, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val description = stringResource(
-        if (item.isVideo) R.string.event_media_video_by else R.string.event_media_photo_by,
-        item.uploaderName
-    )
+    val description = stringResource(R.string.event_media_photo_by, item.uploaderName)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -252,23 +197,15 @@ private fun MediaTile(item: EventMedia, onClick: () -> Unit, modifier: Modifier 
             .clickable(onClickLabel = stringResource(R.string.event_media_open), onClick = onClick)
     ) {
         AsyncImage(
-            model = item.previewUrl,
+            model = item.thumb,
             contentDescription = description,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
-        if (item.isVideo) {
-            Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = null, // the tile's description says it's a video
-                tint = Color.White,
-                modifier = Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(4.dp)
-            )
-        }
     }
 }
 
-/** Full screen: swipe between items; videos play here. The uploader or organizer can delete. */
+/** Full screen: swipe between photos. The uploader or organizer can delete. */
 @Composable
 private fun MediaViewer(
     media: List<EventMedia>,
@@ -287,16 +224,12 @@ private fun MediaViewer(
             Box {
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val item = media[page]
-                    if (item.isVideo) {
-                        VideoPlayer(url = item.url, isCurrent = pagerState.currentPage == page)
-                    } else {
-                        AsyncImage(
-                            model = item.url,
-                            contentDescription = stringResource(R.string.event_media_photo_by, item.uploaderName),
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                    StoredPhoto(
+                        photoPath = item.photoPath,
+                        thumb = item.thumb,
+                        contentDescription = stringResource(R.string.event_media_photo_by, item.uploaderName),
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 val current = media.getOrNull(pagerState.currentPage)
@@ -336,7 +269,7 @@ private fun MediaViewer(
             AlertDialog(
                 onDismissRequest = { confirmDelete = null },
                 title = {
-                    Text(stringResource(if (item.isVideo) R.string.event_media_delete_video else R.string.event_media_delete_photo))
+                    Text(stringResource(R.string.event_media_delete_photo))
                 },
                 text = { Text(stringResource(R.string.event_media_delete_body)) },
                 confirmButton = {
@@ -352,26 +285,5 @@ private fun MediaViewer(
     }
 }
 
-/** Streams a video with ExoPlayer; plays only while it's the page on screen. */
-@Composable
-private fun VideoPlayer(url: String, isCurrent: Boolean) {
-    val context = LocalContext.current
-    val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-        }
-    }
-    DisposableEffect(player) { onDispose { player.release() } }
-    DisposableEffect(isCurrent) {
-        player.playWhenReady = isCurrent
-        onDispose { }
-    }
-    AndroidView(
-        factory = { PlayerView(it).apply { this.player = player } },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(top = 64.dp)
-    )
-}
-
 private const val GRID_COLUMNS = 3
+

@@ -262,6 +262,7 @@ private fun InviteFriendsDialog(
                     val pending = pendingInviteTo(friend.uid)
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        leadingContent = { UserAvatar(friend.uid, friend.username) },
                         headlineContent = {
                             Text(
                                 text = stringResource(R.string.profile_handle, friend.username),
@@ -447,7 +448,7 @@ private fun GroupContent(
         item(key = "events-header") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(R.string.group_events)
-                // Past events stay here so their photos and videos can still be found.
+                // Past events stay here so their photos can still be found.
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = !showPast,
@@ -555,6 +556,7 @@ private fun MemberRow(
         modifier = if (onClick == null) Modifier
         else Modifier.clickable(onClickLabel = stringResource(R.string.user_open_profile), onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        leadingContent = { UserAvatar(member.uid, member.username) },
         headlineContent = {
             Text(
                 text = if (member.username.isBlank()) stringResource(R.string.group_unknown_member)

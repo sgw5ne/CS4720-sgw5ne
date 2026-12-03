@@ -349,7 +349,8 @@ fun AppNavHost(
                 onSend = viewModel::send,
                 onAcceptRequest = viewModel::acceptRequest,
                 onDeleteRequest = viewModel::deleteRequest,
-                onMessageShown = viewModel::messageShown
+                onMessageShown = viewModel::messageShown,
+                onSendMedia = viewModel::sendPhoto
             )
         }
 

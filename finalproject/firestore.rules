@@ -16,20 +16,15 @@ service cloud.firestore {
 
     // ---------- users/{uid} ----------
     // Plan: read = any signed-in user; create/update/delete = only that user.
-    // Profile extras (all optional): displayName, pronouns, bio, and a picture in Storage at
-    // photoPath (profilePhotos/{uid}/...) with its download URL in photoUrl.
-    function validUserProfile(uid, data) {
-      return data.keys().hasOnly(['username', 'usernameLower', 'createdAt',
-                                  'displayName', 'pronouns', 'bio', 'photoUrl', 'photoPath'])
+    // Profile extras (all optional): displayName, pronouns, bio. The picture is in profilePhotos.
+    function validUserProfile(data) {
+      return data.keys().hasOnly(['username', 'usernameLower', 'createdAt', 'displayName', 'pronouns', 'bio'])
         && data.username is string
         && data.username.matches('^[A-Za-z0-9._]{3,20}$')
         && data.usernameLower == data.username.lower()
         && data.get('displayName', '') is string && data.get('displayName', '').size() <= 40
         && data.get('pronouns', '') is string && data.get('pronouns', '').size() <= 20
-        && data.get('bio', '') is string && data.get('bio', '').size() <= 160
-        && data.get('photoUrl', '') is string
-        && (data.get('photoPath', null) == null
-          || data.photoPath.matches('profilePhotos/' + uid + '/[A-Za-z0-9-]+[.]jpg'));
+        && data.get('bio', '') is string && data.get('bio', '').size() <= 160;
     }
 
     // The username is claimed by this user in usernames/ (by the end of this write), so no one
@@ -42,13 +37,13 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if isUser(uid)
-        && validUserProfile(uid, request.resource.data)
+        && validUserProfile(request.resource.data)
         && ownsUsername(request.resource.data)
         && request.resource.data.createdAt == request.time;
       // A new username must be claimed in the same write; other edits don't touch claims
       // (so accounts from before claims existed can still edit their profile).
       allow update: if isUser(uid)
-        && validUserProfile(uid, request.resource.data)
+        && validUserProfile(request.resource.data)
         && (request.resource.data.usernameLower == resource.data.usernameLower
           || ownsUsername(request.resource.data))
         && request.resource.data.createdAt == resource.data.createdAt;
@@ -92,6 +87,20 @@ service cloud.firestore {
           && request.resource.data.sharedGroupIds is list
           && request.resource.data.sharedGroupIds.size() <= 10;
       }
+    }
+
+    // ---------- profilePhotos/{uid} ----------
+    // Profile pictures: a small JPEG in "bytes" (photos are kept in Firestore; Storage needs a paid
+    // plan). Apart from users/ so username lookups don't download pictures.
+    //   read = anyone signed in. write / delete = that user, at most 100 KB.
+    match /profilePhotos/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['bytes', 'updatedAt'])
+        && request.resource.data.bytes is bytes
+        && request.resource.data.bytes.size() <= 100 * 1024
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isUser(uid);
     }
 
     // ---------- usernames/{usernameLower} ----------
@@ -186,6 +195,32 @@ service cloud.firestore {
         && data.lastAt == request.time;
     }
 
+    // A chat message: text (1-1000 characters), or a photo with an optional caption. A photo
+    // message carries a small preview ("thumb"); the full photo is written with it, in the same
+    // batch, at photoPath (the chat's messagePhotos/{messageId}).
+    function validChatMessage(data, photoPath) {
+      return data.keys().hasOnly(['senderId', 'text', 'createdAt', 'type', 'thumb'])
+        && data.senderId == request.auth.uid
+        && data.text is string && data.text.size() <= 1000
+        && data.createdAt == request.time
+        && ((data.get('type', null) == null && data.text.size() >= 1 && data.get('thumb', null) == null)
+          || (data.get('type', null) == 'image'
+            && data.thumb is bytes && data.thumb.size() <= 64 * 1024
+            && existsAfter(photoPath)));
+    }
+
+    // A full photo (chat or event): who added it and the JPEG, at most 900 KB.
+    function validPhoto(data, ownerField) {
+      return data.keys().hasOnly([ownerField, 'bytes'])
+        && data[ownerField] == request.auth.uid
+        && data.bytes is bytes
+        && data.bytes.size() <= 900 * 1024;
+    }
+
+    function hasMedia(data) {
+      return data.get('type', null) != null;
+    }
+
     match /directChats/{chatId} {
       allow read: if signedIn()
         && (request.auth.uid in chatId.split('_') || request.auth.uid in resource.data.userIds);
@@ -233,13 +268,24 @@ service cloud.firestore {
         // getAfter: the first message is written in the same batch that creates the chat.
         allow create: if signedIn()
           && request.auth.uid in chatId.split('_')
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
-          && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
-          && request.resource.data.createdAt == request.time
+          && validChatMessage(request.resource.data,
+               /databases/$(database)/documents/directChats/$(chatId)/messagePhotos/$(messageId))
           && (getAfter(chatPath()).data.status == 'active'
-            || getAfter(chatPath()).data.requesterId == request.auth.uid);
+            || getAfter(chatPath()).data.requesterId == request.auth.uid)
+          // Message requests are text only: photos once it's an active chat.
+          && (!hasMedia(request.resource.data) || getAfter(chatPath()).data.status == 'active');
+      }
+
+      // Full photos sent in this chat (same ids as their messages). read = the two people.
+      // create = one of them, with the message, once the chat is active. No deletes needed:
+      // message requests (the only chats that get deleted) can't have photos.
+      match /messagePhotos/{messageId} {
+        allow read: if signedIn() && request.auth.uid in chatId.split('_');
+        allow create: if signedIn()
+          && request.auth.uid in chatId.split('_')
+          && validPhoto(request.resource.data, 'senderId')
+          && getAfter(/databases/$(database)/documents/directChats/$(chatId)).data.status == 'active'
+          && existsAfter(/databases/$(database)/documents/directChats/$(chatId)/messages/$(messageId));
 
         // Only to clear out a request that's being deleted.
         allow delete: if signedIn()
@@ -355,17 +401,25 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
 
       // ---------- groups/{groupId}/messages/{messageId} ----------
-      // The group chat: every member reads and writes; messages can't be edited.
+      // The group chat: every member reads and writes (text, photos); messages can't be edited.
       match /messages/{messageId} {
         allow read: if signedIn() && isGroupMember(groupId);
         allow create: if signedIn()
           && isGroupMember(groupId)
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
-          && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
-          && request.resource.data.createdAt == request.time;
+          && validChatMessage(request.resource.data,
+               /databases/$(database)/documents/groups/$(groupId)/messagePhotos/$(messageId));
         // Only when the owner deletes the whole group.
+        allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
+      }
+
+      // Full photos sent in the group chat (same ids as their messages). read / create = members
+      // (create: with the message). delete = the owner, when deleting the group.
+      match /messagePhotos/{messageId} {
+        allow read: if signedIn() && isGroupMember(groupId);
+        allow create: if signedIn()
+          && isGroupMember(groupId)
+          && validPhoto(request.resource.data, 'senderId')
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/messages/$(messageId));
         allow delete: if signedIn() && request.auth.uid == groupData(groupId).ownerId;
       }
 
@@ -523,38 +577,46 @@ service cloud.firestore {
       allow delete: if signedIn()
         && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
 
-      // ---------- events/{eventId}/media/{mediaId} ----------
-      // Photos and videos on a group event; the files are in Storage (see storage.rules).
-      //   read / create = members of the event's group (create: as yourself, describing your file).
-      //   delete = whoever uploaded it, the event's organizer, or a group admin.
-      //   No updates.
-      match /media/{mediaId} {
-        function eventData() {
-          return get(/databases/$(database)/documents/events/$(eventId)).data;
-        }
-        function eventGroupId() {
-          return eventData().get('groupId', null);
-        }
+      // ---------- events/{eventId}/media/{mediaId} and mediaPhotos/{mediaId} ----------
+      // Photos on a group event, kept in Firestore: media/{id} lists one (who added it, a small
+      // preview); mediaPhotos/{id} holds the full photo. Both are written together.
+      //   read / create = members of the event's group (create: as yourself).
+      //   delete = whoever added it, the event's organizer, or a group admin. No updates.
+      function eventData() {
+        return get(/databases/$(database)/documents/events/$(eventId)).data;
+      }
+      function eventGroupId() {
+        return eventData().get('groupId', null);
+      }
+      function canDeletePhoto(uploaderId) {
+        return uploaderId == request.auth.uid
+          || eventData().proposerId == request.auth.uid
+          || isGroupAdmin(eventGroupId());
+      }
 
+      match /media/{mediaId} {
         allow read: if signedIn() && isGroupMember(eventGroupId());
 
         allow create: if signedIn()
           && isGroupMember(eventGroupId())
-          && request.resource.data.keys().hasOnly(
-               ['uploaderId', 'type', 'storagePath', 'url', 'thumbPath', 'thumbUrl', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['uploaderId', 'type', 'thumb', 'createdAt'])
           && request.resource.data.uploaderId == request.auth.uid
-          && request.resource.data.type in ['image', 'video']
-          && request.resource.data.storagePath == 'eventMedia/' + eventId + '/' + mediaId
-          && request.resource.data.url is string
-          && (request.resource.data.get('thumbPath', null) == null
-            || request.resource.data.thumbPath == 'eventMedia/' + eventId + '/' + mediaId + '_thumb.jpg')
-          && (request.resource.data.get('thumbUrl', null) == null || request.resource.data.thumbUrl is string)
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.type == 'image'
+          && request.resource.data.thumb is bytes
+          && request.resource.data.thumb.size() <= 64 * 1024
+          && request.resource.data.createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/events/$(eventId)/mediaPhotos/$(mediaId));
 
-        allow delete: if signedIn()
-          && (resource.data.uploaderId == request.auth.uid
-            || eventData().proposerId == request.auth.uid
-            || isGroupAdmin(eventGroupId()));
+        allow delete: if signedIn() && canDeletePhoto(resource.data.uploaderId);
+      }
+
+      match /mediaPhotos/{mediaId} {
+        allow read: if signedIn() && isGroupMember(eventGroupId());
+        allow create: if signedIn()
+          && isGroupMember(eventGroupId())
+          && validPhoto(request.resource.data, 'uploaderId')
+          && existsAfter(/databases/$(database)/documents/events/$(eventId)/media/$(mediaId));
+        allow delete: if signedIn() && canDeletePhoto(resource.data.uploaderId);
       }
     }
 

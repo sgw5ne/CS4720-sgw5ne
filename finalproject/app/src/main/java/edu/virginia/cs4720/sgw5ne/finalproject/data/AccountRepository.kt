@@ -5,8 +5,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageException
 import kotlinx.coroutines.tasks.await
 
 /** You own groups that still have other members; hand them over (or delete them) first. */
@@ -21,12 +19,11 @@ class OwnsGroupsException(val groupNames: List<String>) : Exception()
 class AccountRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
-    private val storage: FirebaseStorage = FirebaseStorage.getInstance(),
 ) {
     /**
      * Checks [password] (Firebase only deletes accounts that signed in recently), then removes,
      * in an order the security rules allow:
-     *  1. photos and videos you added to group events, and events you organize (with their media);
+     *  1. photos you added to group events, and events you organize (with their media);
      *     events you only joined drop you from their going list;
      *  2. groups: ones only you are in are deleted, others you leave;
      *  3. friendships, friend requests, group invites and message requests;
@@ -91,7 +88,7 @@ class AccountRepository(
                 .flatMap { userRef.collection(it).get().await().documents.map { doc -> doc.reference } }
         )
         val profile = userRef.get().await()
-        profile.getString("photoPath")?.let { ProfileRepository(auth, db, storage).deleteFile(it) }
+        db.collection(ProfilePhotos.COLLECTION).document(me).delete().await()
 
         // 5. Last of the data: once your profile is gone, the app can't re-share your friend list.
         val batch = db.batch()
@@ -106,23 +103,11 @@ class AccountRepository(
         user.delete().await()
     }
 
-    /** Photos and videos you added to the group's events (the events themselves may not be yours). */
+    /** Photos you added to the group's events (the events themselves may not be yours). */
     private suspend fun deleteMyUploads(groupId: String, me: String) {
-        val events = db.collection(EventRepository.EVENTS).whereEqualTo("groupId", groupId).get().await().documents
-        events.forEach { event ->
-            val mine = event.reference.collection(EventMediaRepository.MEDIA).whereEqualTo("uploaderId", me)
-                .get().await().documents
-            mine.forEach { media ->
-                listOfNotNull(media.getString("storagePath"), media.getString("thumbPath")).forEach { path ->
-                    try {
-                        storage.reference.child(path).delete().await()
-                    } catch (e: StorageException) {
-                        if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) throw e
-                    }
-                }
-                media.reference.delete().await()
-            }
-        }
+        val media = EventMediaRepository(auth, db)
+        db.collection(EventRepository.EVENTS).whereEqualTo("groupId", groupId).get().await().documents
+            .forEach { event -> media.deleteMine(event.id, me) }
     }
 
     private suspend fun deleteAll(refs: List<DocumentReference>) {

@@ -30,7 +30,7 @@ data class EventDetailsUiState(
     @StringRes val errorRes: Int? = null,
     /** Set after this user deletes the event; the screen goes back when it sees this. */
     val isDeleted: Boolean = false,
-    /** Photos and videos on a group event, newest first. */
+    /** Photos on a group event, newest first. */
     val media: List<EventMedia> = emptyList(),
     val isMediaLoading: Boolean = true,
     @StringRes val mediaErrorRes: Int? = null,
@@ -91,7 +91,7 @@ class EventDetailsViewModel(
     private var uploadsDone = 0
     private var uploadJob: Job? = null
 
-    /** Uploads photos or videos (from the picker or the camera) to this event. */
+    /** Adds photos (from the picker or the camera) to this event. */
     fun upload(uris: List<Uri>) {
         if (uris.isEmpty()) return
         uploadQueue.addAll(uris)
@@ -140,7 +140,7 @@ class EventDetailsViewModel(
         _uiState.update { it.copy(mediaMessageRes = null) }
     }
 
-    /** Photos and videos taken with the camera are temporary copies; the upload is the keeper. */
+    /** Photos taken with the camera are temporary copies; the saved one is the keeper. */
     private fun deleteCameraFile(uri: Uri) {
         val app = getApplication<Application>()
         if (uri.authority == MediaCapture.authority(app)) {

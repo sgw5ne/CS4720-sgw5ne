@@ -1,5 +1,30 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatMedia
+import coil3.compose.AsyncImage
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,8 +76,10 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatMessage
 /**
  * A chat: messages oldest to newest (newest at the bottom), and a box to write. Direct chats with
  * people you aren't friends with go through message requests (see [DirectState]).
- * Tapping the title opens the group or the person's profile.
+ * Tapping the title opens the group or the person's profile. Photos (from the library or the
+ * in-app camera) can be attached in group chats and accepted direct chats.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     uiState: ChatUiState,
@@ -63,7 +90,17 @@ fun ChatScreen(
     onDeleteRequest: () -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
+    onSendMedia: (Uri, String) -> Boolean = { _, _ -> false },
 ) {
+    val context = LocalContext.current
+    // A picked or just-taken photo waiting to be sent with the next message.
+    var attachment by rememberSaveable { mutableStateOf<String?>(null) }
+    var attachSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
+    var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) attachment = uri.toString()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val message = uiState.messageRes?.let { stringResource(it) }
     LaunchedEffect(message) {
@@ -101,7 +138,9 @@ fun ChatScreen(
                         )
                         .padding(vertical = 4.dp)
                 ) {
-                    ProfileAvatar(uiState.title, uiState.photoUrl, size = 36)
+                    val otherUid = uiState.otherUid
+                    if (otherUid != null) UserAvatar(otherUid, uiState.title, size = 36, live = true)
+                    else InitialsAvatar(uiState.title, size = 36)
                     Text(
                         text = if (uiState.isGroup) uiState.title else stringResource(R.string.profile_handle, uiState.title),
                         style = MaterialTheme.typography.titleLarge,
@@ -137,6 +176,7 @@ fun ChatScreen(
                             val previous = uiState.messages.getOrNull(index - 1)
                             val next = uiState.messages.getOrNull(index + 1)
                             MessageBubble(
+                                onOpenMedia = { viewingId = msg.id },
                                 message = msg,
                                 isMine = msg.senderId == uiState.myUid,
                                 // Group chats name the sender at the start of each run of their messages.
@@ -170,21 +210,53 @@ fun ChatScreen(
                     ) { LoadingButtonContent(uiState.isWorking, stringResource(R.string.chat_request_accept)) }
                 }
             } else if (uiState.loadErrorRes == null) {
+                if (uiState.isSendingPhoto) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(
+                            stringResource(R.string.chat_sending_media),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                val pending = attachment?.takeIf { uiState.canAttach }
+                if (pending != null) {
+                    AttachmentPreview(uri = Uri.parse(pending), onRemove = { attachment = null })
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)
                 ) {
+                    if (uiState.canAttach) {
+                        IconButton(onClick = { attachSheetOpen = true }, enabled = !uiState.isSendingPhoto) {
+                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.chat_attach))
+                        }
+                    } else {
+                        Spacer(Modifier.width(8.dp))
+                    }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text(stringResource(R.string.chat_hint)) },
+                        placeholder = {
+                            Text(stringResource(if (pending != null) R.string.chat_caption_hint else R.string.chat_hint))
+                        },
                         maxLines = 5,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { if (onSend(draft)) draft = "" },
-                        enabled = draft.isNotBlank()
+                        onClick = {
+                            if (pending != null) {
+                                if (onSendMedia(Uri.parse(pending), draft)) {
+                                    attachment = null
+                                    draft = ""
+                                }
+                            } else if (onSend(draft)) {
+                                draft = ""
+                            }
+                        },
+                        enabled = if (pending != null) !uiState.isSendingPhoto else draft.isNotBlank()
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
                     }
@@ -192,6 +264,89 @@ fun ChatScreen(
             }
         }
         SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+    }
+
+    if (attachSheetOpen) {
+        ModalBottomSheet(onDismissRequest = { attachSheetOpen = false }) {
+            Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+                AttachOption(R.string.event_media_from_photos) {
+                    attachSheetOpen = false
+                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (MediaCapture.hasCamera(context)) {
+                    AttachOption(R.string.event_media_take_photo) { attachSheetOpen = false; cameraOpen = true }
+                }
+            }
+        }
+    }
+    if (cameraOpen) {
+        InAppCamera(
+            onCaptured = { uri -> cameraOpen = false; attachment = uri.toString() },
+            onDismiss = { cameraOpen = false }
+        )
+    }
+    // Look the message up each time, so the viewer closes if it disappears.
+    uiState.messages.firstOrNull { it.id == viewingId }?.media?.let { media ->
+        ChatMediaViewer(media = media, onDismiss = { viewingId = null })
+    }
+}
+
+@Composable
+private fun AttachOption(labelRes: Int, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(labelRes)) },
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+    )
+}
+
+/** The photo about to be sent, with a button to take it off. */
+@Composable
+private fun AttachmentPreview(uri: Uri, onRemove: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(64.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Text(
+            stringResource(R.string.chat_attached_photo),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+        )
+        IconButton(onClick = onRemove) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_remove_attachment))
+        }
+    }
+}
+
+/** Full screen: the photo. */
+@Composable
+private fun ChatMediaViewer(media: ChatMedia, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(color = Color.Black, contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                StoredPhoto(
+                    photoPath = media.photoPath,
+                    thumb = media.thumb,
+                    contentDescription = stringResource(R.string.chat_photo),
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.statusBarsPadding().padding(8.dp)
+                ) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.event_media_close), tint = Color.White) }
+            }
+        }
     }
 }
 
@@ -219,6 +374,7 @@ private fun DirectBanner(uiState: ChatUiState) {
 
 @Composable
 private fun MessageBubble(
+    onOpenMedia: () -> Unit,
     message: ChatMessage,
     isMine: Boolean,
     senderName: String?,
@@ -243,11 +399,33 @@ private fun MessageBubble(
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-            )
+            Column {
+                message.media?.let { media ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(240.dp)
+                            .clickable(
+                                onClickLabel = stringResource(R.string.chat_open_photo),
+                                onClick = onOpenMedia
+                            )
+                    ) {
+                        AsyncImage(
+                            model = media.thumb,
+                            contentDescription = stringResource(R.string.chat_photo),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
         if (showTime) {
             Text(
