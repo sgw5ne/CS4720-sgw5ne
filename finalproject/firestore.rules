@@ -1,0 +1,167 @@
+rules_version = '2';
+
+// Security rules for the final project. Paste this whole file into
+// Firebase console → Firestore Database → Rules, then click Publish.
+// Anything not matched below is denied (production mode default).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // ---------- users/{uid} ----------
+    // Plan: read = any signed-in user; create/update/delete = only that user.
+    function validUserProfile(data) {
+      return data.keys().hasOnly(['username', 'usernameLower', 'createdAt'])
+        && data.username is string
+        && data.username.matches('^[A-Za-z0-9._]{3,20}$')
+        && data.usernameLower == data.username.lower();
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create: if isUser(uid)
+        && validUserProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isUser(uid)
+        && validUserProfile(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isUser(uid);
+
+      // TODO: users/{uid}/notifications
+    }
+
+    // ---------- groups/{groupId} ----------
+    // Plan: read = members, or anyone if isPublic.
+    //       create = any signed-in user, listed as owner, only admin and only member.
+    //       update = admins edit details; anyone adds only themselves to a public group;
+    //                members except the owner remove only themselves.
+    //       delete = owner only.
+    function validGroupDetails(data) {
+      return data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 40
+        && data.nameLower == data.name.lower()
+        && data.isPublic is bool;
+    }
+
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    match /groups/{groupId} {
+      allow read: if signedIn()
+        && (resource.data.isPublic || request.auth.uid in resource.data.memberIds);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['name', 'nameLower', 'isPublic', 'ownerId', 'adminIds', 'memberIds', 'createdAt'])
+        && validGroupDetails(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.adminIds == [request.auth.uid]
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn() && (
+        // Admins edit the group's details (not who's in it).
+        (request.auth.uid in resource.data.adminIds
+          && changedOnly(['name', 'nameLower', 'isPublic'])
+          && validGroupDetails(request.resource.data))
+        // Anyone joins a public group by adding only themselves.
+        || (resource.data.isPublic
+          && !(request.auth.uid in resource.data.memberIds)
+          && changedOnly(['memberIds'])
+          && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]))
+        // A member other than the owner leaves by removing only themselves.
+        || (request.auth.uid in resource.data.memberIds
+          && request.auth.uid != resource.data.ownerId
+          && changedOnly(['memberIds', 'adminIds'])
+          && request.resource.data.memberIds.toSet()
+               == resource.data.memberIds.toSet().difference([request.auth.uid].toSet())
+          && request.resource.data.adminIds.toSet()
+               == resource.data.adminIds.toSet().difference([request.auth.uid].toSet()))
+      );
+
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      // TODO: groups/{groupId}/messages
+    }
+
+    // ---------- events/{eventId} ----------
+    // Plan: read = users in the event's memberIds.
+    //       create = group members (personal events: only yourself, no group).
+    //       update = proposer or group admins edit; members sync memberIds (join / leave).
+    //       delete = proposer or group admins.
+    // One change from the plan: members of the event's group can also READ it, so they
+    // can see it (on Home and the group page) before deciding to join.
+    // memberIds = who's going. Personal events have groupId == null.
+    function validEventDetails(data) {
+      return data.title is string
+        && data.title.size() >= 1 && data.title.size() <= 60
+        && data.location is string && data.location.size() <= 80
+        && data.startAt is timestamp && data.endAt is timestamp
+        && data.endAt > data.startAt;
+    }
+
+    function groupData(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data;
+    }
+
+    function isGroupMember(groupId) {
+      return groupId != null && request.auth.uid in groupData(groupId).memberIds;
+    }
+
+    function isGroupAdmin(groupId) {
+      return groupId != null && request.auth.uid in groupData(groupId).adminIds;
+    }
+
+    match /events/{eventId} {
+      allow read: if signedIn()
+        && (request.auth.uid in resource.data.memberIds || isGroupMember(resource.data.groupId));
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['title', 'location', 'startAt', 'endAt', 'groupId', 'groupName',
+              'proposerId', 'memberIds', 'createdAt'])
+        && validEventDetails(request.resource.data)
+        && request.resource.data.proposerId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.createdAt == request.time
+        && (
+          // Personal event: no group.
+          (request.resource.data.groupId == null && request.resource.data.get('groupName', null) == null)
+          // Group event: only a member of that group can add one.
+          || (request.resource.data.groupId is string
+            && isGroupMember(request.resource.data.groupId)
+            && request.resource.data.groupName == groupData(request.resource.data.groupId).name)
+        );
+
+      allow update: if signedIn() && (
+        // The organizer or a group admin edits the details (not who's going).
+        ((resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId))
+          && changedOnly(['title', 'location', 'startAt', 'endAt'])
+          && validEventDetails(request.resource.data))
+        // A group member joins by adding only themselves.
+        || (isGroupMember(resource.data.groupId)
+          && !(request.auth.uid in resource.data.memberIds)
+          && changedOnly(['memberIds'])
+          && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]))
+        // Anyone going (except the organizer) leaves by removing only themselves.
+        || (request.auth.uid in resource.data.memberIds
+          && request.auth.uid != resource.data.proposerId
+          && changedOnly(['memberIds'])
+          && request.resource.data.memberIds.toSet()
+               == resource.data.memberIds.toSet().difference([request.auth.uid].toSet()))
+      );
+
+      allow delete: if signedIn()
+        && (resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId));
+
+      // TODO: events/{eventId}/responses
+    }
+  }
+}
