@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">finalproject</string>
     <!-- Placeholder display name: rename to your app's real name. -->
-    <string name="app_display_name">Group Events</string>
+    <string name="app_display_name">HoosFree</string>
 
     <!-- Shared actions -->
     <string name="action_log_in">Log In</string>
@@ -44,6 +44,17 @@
 
     <!-- Sign Up -->
     <string name="signup_have_account">Already have an account?</string>
+    <string name="google_or">or</string>
+    <string name="google_continue">Continue with Google</string>
+    <string name="google_not_configured">Google sign-in isn\'t set up for this app yet.</string>
+    <string name="google_no_account">There\'s no Google account on this device. Add one in Settings, then try again.</string>
+    <string name="google_wrong_account">That\'s a different Google account. Choose the one you signed in with.</string>
+    <string name="google_failed">Couldn\'t sign in with Google. Try again.</string>
+    <string name="google_email_has_password">This email already has an account. Log in with your password instead.</string>
+    <string name="choose_username_title">Choose a username</string>
+    <string name="choose_username_body">This is how people find you and see you in groups and chats. You can change it later.</string>
+    <string name="choose_username_continue">Continue</string>
+    <string name="choose_username_cancel">Cancel sign-up</string>
 
     <!-- Bottom bar -->
     <string name="tab_home">Home</string>
@@ -87,6 +98,7 @@
     <string name="profile_delete_owns_groups">You own groups with other members: %1$s. Make someone else the owner, or delete those groups, first.</string>
     <string name="profile_delete_password">Your password</string>
     <string name="profile_delete_need_password">Enter your password to confirm.</string>
+    <string name="profile_delete_google">To confirm, choose your Google account again.</string>
 
     <!-- Edit profile -->
     <string name="edit_profile_title">Edit profile</string>

@@ -45,6 +45,9 @@ fun SignUpScreen(
     onSignUpClick: (username: String, email: String, password: String, confirmPassword: String) -> Unit,
     onLogInClick: () -> Unit,
     onBackClick: () -> Unit,
+    /** Google sign-in under the form; the section is hidden when [onGoogleClick] is null. */
+    googleState: GoogleSignInUiState = GoogleSignInUiState(),
+    onGoogleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // rememberSaveable so typed text survives rotation / process interruption.
@@ -52,7 +55,7 @@ fun SignUpScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
-    val enabled = !uiState.isLoading
+    val enabled = !uiState.isLoading && !googleState.isLoading
 
     Column(
         modifier = modifier
@@ -139,6 +142,15 @@ fun SignUpScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 LoadingButtonContent(uiState.isLoading, stringResource(R.string.action_sign_up))
+            }
+
+            if (onGoogleClick != null) {
+                GoogleSignInSection(
+                    state = googleState,
+                    onClick = onGoogleClick,
+                    enabled = enabled,
+                    modifier = Modifier.padding(top = 16.dp)
+                )
             }
 
             Row(

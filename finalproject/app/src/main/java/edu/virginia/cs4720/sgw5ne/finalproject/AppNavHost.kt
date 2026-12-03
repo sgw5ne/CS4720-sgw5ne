@@ -1,12 +1,14 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSettings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -22,6 +24,8 @@ object Routes {
     const val LOGIN_MENU = "login_menu"
     const val LOGIN = "login"
     const val SIGN_UP = "sign_up"
+    /** After a first Google sign-in: the new account picks its username. */
+    const val CHOOSE_USERNAME = "choose_username"
 
     // Top-level tabs (bottom bar visible)
     const val HOME = "home"
@@ -75,6 +79,17 @@ fun AppNavHost(
     val startDestination = remember {
         if (authRepository.currentUser != null) Routes.HOME else Routes.LOGIN_MENU
     }
+    // A Google sign-up the app was closed in the middle of: signed in, but no username yet.
+    // (Network trouble counts as "has one": Home copes, and the next launch checks again.)
+    LaunchedEffect(Unit) {
+        if (authRepository.currentUser != null && authRepository.usesGoogle &&
+            runCatching { !authRepository.hasProfile() }.getOrDefault(false)
+        ) {
+            navController.navigate(Routes.CHOOSE_USERNAME) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -82,9 +97,12 @@ fun AppNavHost(
         modifier = modifier
     ) {
         composable(Routes.LOGIN_MENU) {
+            val (googleState, onGoogleClick) = googleSignIn(navController)
             LoginMenuScreen(
                 onLogInClick = { navController.navigate(Routes.LOGIN) },
-                onSignUpClick = { navController.navigate(Routes.SIGN_UP) }
+                onSignUpClick = { navController.navigate(Routes.SIGN_UP) },
+                googleState = googleState,
+                onGoogleClick = onGoogleClick
             )
         }
 
@@ -95,8 +113,11 @@ fun AppNavHost(
             LaunchedEffect(uiState.isSignedIn) {
                 if (uiState.isSignedIn) navController.goToHomeClearingAuth()
             }
+            val (googleState, onGoogleClick) = googleSignIn(navController)
             LoginScreen(
                 uiState = uiState,
+                googleState = googleState,
+                onGoogleClick = onGoogleClick,
                 onLogInClick = viewModel::logIn,
                 onForgotPasswordClick = viewModel::sendPasswordReset,
                 // Swap Log In for Sign Up instead of stacking them, so Back
@@ -116,8 +137,11 @@ fun AppNavHost(
             LaunchedEffect(uiState.isSignedIn) {
                 if (uiState.isSignedIn) navController.goToHomeClearingAuth()
             }
+            val (googleState, onGoogleClick) = googleSignIn(navController)
             SignUpScreen(
                 uiState = uiState,
+                googleState = googleState,
+                onGoogleClick = onGoogleClick,
                 onSignUpClick = viewModel::signUp,
                 onLogInClick = {
                     navController.navigate(Routes.LOGIN) {
@@ -125,6 +149,25 @@ fun AppNavHost(
                     }
                 },
                 onBackClick = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.CHOOSE_USERNAME) {
+            val viewModel: ChooseUsernameViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isDone, uiState.isCancelled) {
+                when {
+                    uiState.isDone -> navController.goToHomeClearingAuth()
+                    uiState.isCancelled -> navController.navigate(Routes.LOGIN_MENU) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                }
+            }
+            ChooseUsernameScreen(
+                uiState = uiState,
+                suggestion = viewModel.suggestion,
+                onContinueClick = viewModel::submit,
+                onCancelClick = viewModel::cancel
             )
         }
 
@@ -180,6 +223,8 @@ fun AppNavHost(
 
         composable(Routes.PROFILE) {
             val viewModel: ProfileViewModel = viewModel()
+            // Deleting a Google account opens Google's account picker over the Activity.
+            val activityContext = LocalActivity.current ?: LocalContext.current
             val uiState by viewModel.uiState.collectAsState()
             ProfileScreen(
                 uiState = uiState,
@@ -201,6 +246,7 @@ fun AppNavHost(
                 onAppSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onDeleteAccountClick = viewModel::confirmDeleteAccount,
                 onConfirmDeleteAccount = viewModel::deleteAccount,
+                onConfirmDeleteWithGoogle = { viewModel.deleteAccountWithGoogle(activityContext) },
                 onDismissDeleteAccount = viewModel::dismissDeleteAccount
             )
             // The account is gone (and signed out): back to the start, with no way back.
@@ -468,6 +514,29 @@ fun AppNavHost(
             )
         }
     }
+}
+
+/**
+ * The "Continue with Google" button's state and click handler for one auth screen. When the
+ * sign-in finishes, a returning account goes Home and a new one goes on to pick a username,
+ * either way with the auth screens cleared so Back can't return to them.
+ */
+@Composable
+private fun googleSignIn(navController: NavHostController): Pair<GoogleSignInUiState, () -> Unit> {
+    val viewModel: GoogleSignInViewModel = viewModel()
+    val state by viewModel.uiState.collectAsState()
+    // Google's account picker opens over the Activity.
+    val activityContext = LocalActivity.current ?: LocalContext.current
+    LaunchedEffect(state.result) {
+        when (state.result) {
+            GoogleSignInResult.SIGNED_IN -> navController.goToHomeClearingAuth()
+            GoogleSignInResult.NEEDS_USERNAME -> navController.navigate(Routes.CHOOSE_USERNAME) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            }
+            null -> Unit
+        }
+    }
+    return state to { viewModel.signIn(activityContext) }
 }
 
 /** After logging in, Home becomes the root so Back exits the app instead of returning to login. */

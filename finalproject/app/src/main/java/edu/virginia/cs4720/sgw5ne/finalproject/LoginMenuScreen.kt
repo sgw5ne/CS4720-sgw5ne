@@ -31,13 +31,16 @@ import androidx.compose.ui.unit.dp
 import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
 
 /**
- * Log In Menu: the app's entry point. A hero/branding area on top, with the two
- * choices (Log In, Sign Up) underneath. Stateless: navigation is passed in as lambdas.
+ * Log In Menu: the app's entry point. A hero/branding area on top, with the choices
+ * (Log In, Sign Up, Continue with Google) underneath. Stateless: navigation is passed in as lambdas.
  */
 @Composable
 fun LoginMenuScreen(
     onLogInClick: () -> Unit,
     onSignUpClick: () -> Unit,
+    /** Google sign-in under the form; the section is hidden when [onGoogleClick] is null. */
+    googleState: GoogleSignInUiState = GoogleSignInUiState(),
+    onGoogleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -97,15 +100,25 @@ fun LoginMenuScreen(
         ) {
             Button(
                 onClick = onLogInClick,
+                enabled = !googleState.isLoading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.action_log_in))
             }
             OutlinedButton(
                 onClick = onSignUpClick,
+                enabled = !googleState.isLoading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.action_sign_up))
+            }
+            if (onGoogleClick != null) {
+                GoogleSignInSection(
+                    state = googleState,
+                    onClick = onGoogleClick,
+                    enabled = true,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
     }

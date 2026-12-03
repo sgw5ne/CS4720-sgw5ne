@@ -1,6 +1,8 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
+import android.content.Context
 import androidx.annotation.StringRes
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.virginia.cs4720.sgw5ne.finalproject.data.AccountRepository
@@ -8,6 +10,7 @@ import edu.virginia.cs4720.sgw5ne.finalproject.data.AuthRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.Event
 import edu.virginia.cs4720.sgw5ne.finalproject.data.EventRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.FriendRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GoogleSignIn
 import edu.virginia.cs4720.sgw5ne.finalproject.data.OwnsGroupsException
 import edu.virginia.cs4720.sgw5ne.finalproject.data.ProfileRepository
 import edu.virginia.cs4720.sgw5ne.finalproject.data.UserProfile
@@ -36,6 +39,8 @@ data class ProfileUiState(
     val isEditingUsername: Boolean = false,
     val isSavingUsername: Boolean = false,
     @StringRes val usernameErrorRes: Int? = null,
+    /** You sign in with Google, so deleting confirms with Google instead of a password. */
+    val usesGoogle: Boolean = false,
     /** The delete-account dialog is open. */
     val isConfirmingDelete: Boolean = false,
     val isDeletingAccount: Boolean = false,
@@ -53,7 +58,7 @@ class ProfileViewModel(
     private val accountRepository: AccountRepository = AccountRepository(),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ProfileUiState())
+    private val _uiState = MutableStateFlow(ProfileUiState(usesGoogle = authRepository.usesGoogle))
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
     init {
@@ -101,12 +106,27 @@ class ProfileViewModel(
             _uiState.update { it.copy(deleteErrorRes = R.string.profile_delete_need_password) }
             return
         }
+        runDelete { accountRepository.deleteAccount(password) }
+    }
+
+    /**
+     * Deletes your account and data after you confirm with your Google account (it has no
+     * password). [activityContext] must be the Activity: Google's account picker opens over it.
+     */
+    fun deleteAccountWithGoogle(activityContext: Context) {
+        runDelete { accountRepository.deleteGoogleAccount(GoogleSignIn.idToken(activityContext)) }
+    }
+
+    private fun runDelete(delete: suspend () -> Unit) {
         if (_uiState.value.isDeletingAccount) return
         _uiState.update { it.copy(isDeletingAccount = true, deleteErrorRes = null, deleteBlockedBy = emptyList()) }
         viewModelScope.launch {
             try {
-                accountRepository.deleteAccount(password)
+                delete()
                 _uiState.update { it.copy(isDeletingAccount = false, isAccountDeleted = true) }
+            } catch (_: GetCredentialCancellationException) {
+                // They closed Google's account picker: nothing was deleted.
+                _uiState.update { it.copy(isDeletingAccount = false) }
             } catch (e: OwnsGroupsException) {
                 _uiState.update { it.copy(isDeletingAccount = false, deleteBlockedBy = e.groupNames) }
             } catch (e: Exception) {

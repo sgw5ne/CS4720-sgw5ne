@@ -2,13 +2,15 @@ package edu.virginia.cs4720.sgw5ne.finalproject.data
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
 /**
- * Everything the app does with Firebase Authentication, plus creating the user's
- * profile document in Firestore `users/{uid}` at sign-up.
+ * Everything the app does with Firebase Authentication (email and password, or Google), plus
+ * creating the user's profile document in Firestore `users/{uid}` with their username.
  */
 class AuthRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
@@ -36,28 +38,77 @@ class AuthRepository(
         val user = auth.createUserWithEmailAndPassword(email, password).await().user
             ?: error("Sign-up returned no user")
         try {
-            if (takenByOldAccount(lower, user.uid)) throw UsernameTakenException()
-            val userRef = db.collection(USERS).document(user.uid)
-            val claimed = db.runTransaction { tx ->
-                if (tx.get(claim(lower)).exists()) return@runTransaction false
-                tx.set(claim(lower), mapOf("uid" to user.uid))
-                tx.set(
-                    userRef,
-                    mapOf(
-                        "username" to username,
-                        // Lowercase copy so Search can match names case-insensitively.
-                        "usernameLower" to lower,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-                true
-            }.await()
-            if (!claimed) throw UsernameTakenException()
+            createProfile(username)
         } catch (e: Exception) {
             runCatching { user.delete().await() }
             throw e
         }
     }
+
+    /**
+     * Signs in with a Google account's ID token (from [GoogleSignIn.idToken]). The first time,
+     * this creates the account, which still needs a username: see [createProfile].
+     * @return true if the account has no profile yet, so the person must choose a username
+     */
+    suspend fun signInWithGoogle(idToken: String): Boolean {
+        auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+        return !hasProfile()
+    }
+
+    /**
+     * The signed-in account has its `users/{uid}` profile (and so a username). [source] SERVER
+     * skips the offline cache, for when a wrong "no" would cost something.
+     */
+    suspend fun hasProfile(source: Source = Source.DEFAULT): Boolean {
+        val uid = auth.currentUser?.uid ?: return false
+        return db.collection(USERS).document(uid).get(source).await().exists()
+    }
+
+    /**
+     * Claims [username] and creates the signed-in account's `users/{uid}` profile together in
+     * one transaction, so two people can't end up with the same name.
+     * @throws UsernameTakenException if someone already has the name (any capitalization)
+     */
+    suspend fun createProfile(username: String) {
+        val uid = auth.currentUser?.uid ?: error("Must be signed in")
+        val lower = username.lowercase()
+        if (takenByOldAccount(lower, uid)) throw UsernameTakenException()
+        val userRef = db.collection(USERS).document(uid)
+        val claimed = db.runTransaction { tx ->
+            if (tx.get(claim(lower)).exists()) return@runTransaction false
+            tx.set(claim(lower), mapOf("uid" to uid))
+            tx.set(
+                userRef,
+                mapOf(
+                    "username" to username,
+                    // Lowercase copy so Search can match names case-insensitively.
+                    "usernameLower" to lower,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            true
+        }.await()
+        if (!claimed) throw UsernameTakenException()
+    }
+
+    /**
+     * Backs out of a Google sign-up before a username was chosen: the new, empty account is
+     * deleted (so it doesn't linger with no profile) and the person is signed out. An account
+     * that has a profile, or might (the server can't be reached), is only signed out.
+     */
+    suspend fun abandonSignUp() {
+        val user = auth.currentUser ?: return
+        val noProfile = usesGoogle && runCatching { !hasProfile(Source.SERVER) }.getOrDefault(false)
+        if (noProfile) runCatching { user.delete().await() }
+        auth.signOut()
+    }
+
+    /** The account signs in with Google rather than a password (so it confirms things with Google). */
+    val usesGoogle: Boolean
+        get() {
+            val providers = auth.currentUser?.providerData.orEmpty().map { it.providerId }
+            return GoogleAuthProvider.PROVIDER_ID in providers && "password" !in providers
+        }
 
     /**
      * Accounts made before usernames were claimed in `usernames/` aren't listed there until

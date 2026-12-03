@@ -1,6 +1,8 @@
 package edu.virginia.cs4720.sgw5ne.finalproject.data
 
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -20,8 +22,20 @@ class AccountRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
 ) {
+    /** For accounts with a password: confirms with [password], then deletes (see [deleteAccount]). */
+    suspend fun deleteAccount(password: String) {
+        val email = auth.currentUser?.email ?: error("Account has no email")
+        deleteAccount(EmailAuthProvider.getCredential(email, password))
+    }
+
+    /** For Google accounts: confirms with a fresh Google ID token, then deletes (see [deleteAccount]). */
+    suspend fun deleteGoogleAccount(idToken: String) {
+        deleteAccount(GoogleAuthProvider.getCredential(idToken, null))
+    }
+
     /**
-     * Checks [password] (Firebase only deletes accounts that signed in recently), then removes,
+     * Confirms it's you with [credential] (Firebase only deletes accounts that signed in
+     * recently), then removes,
      * in an order the security rules allow:
      *  1. photos you added to group events, and events you organize (with their media);
      *     events you only joined drop you from their going list;
@@ -31,10 +45,9 @@ class AccountRepository(
      *  5. your username, profile and shared friend list, then the sign-in account itself.
      * @throws OwnsGroupsException before deleting anything, if you own groups with other members
      */
-    suspend fun deleteAccount(password: String) {
+    private suspend fun deleteAccount(credential: AuthCredential) {
         val user = auth.currentUser ?: error("Must be signed in")
-        val email = user.email ?: error("Account has no email")
-        user.reauthenticate(EmailAuthProvider.getCredential(email, password)).await()
+        user.reauthenticate(credential).await()
         val me = user.uid
 
         val groups = db.collection(GroupRepository.GROUPS).whereArrayContains("memberIds", me).get().await().documents

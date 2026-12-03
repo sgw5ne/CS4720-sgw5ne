@@ -78,12 +78,18 @@ fun ProfileScreen(
     onAppSettingsClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {},
     onConfirmDeleteAccount: (password: String) -> Unit = {},
+    /** Google accounts confirm by picking their Google account again instead of a password. */
+    onConfirmDeleteWithGoogle: () -> Unit = {},
     onDismissDeleteAccount: () -> Unit = {},
 ) {
     val username = uiState.username
 
     if (uiState.isConfirmingDelete) {
-        DeleteAccountDialog(uiState, onConfirm = onConfirmDeleteAccount, onDismiss = onDismissDeleteAccount)
+        DeleteAccountDialog(
+            uiState,
+            onConfirm = { if (uiState.usesGoogle) onConfirmDeleteWithGoogle() else onConfirmDeleteAccount(it) },
+            onDismiss = onDismissDeleteAccount
+        )
     }
 
     if (uiState.isEditingUsername) {
@@ -239,8 +245,8 @@ fun ProfileScreen(
 }
 
 /**
- * Asks for your password (Firebase needs a recent sign-in to delete an account) and spells out
- * what goes. If you own groups with other members, lists them instead of deleting.
+ * Asks for your password, or for Google accounts has you pick the account again (Firebase needs
+ * a recent sign-in to delete an account), and spells out what goes. If you own groups with other members, lists them instead of deleting.
  */
 @Composable
 private fun DeleteAccountDialog(
@@ -262,7 +268,12 @@ private fun DeleteAccountDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                OutlinedTextField(
+                if (uiState.usesGoogle) {
+                    Text(stringResource(R.string.profile_delete_google))
+                    uiState.deleteErrorRes?.let {
+                        Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+                    }
+                } else OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.profile_delete_password)) },
