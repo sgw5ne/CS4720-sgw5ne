@@ -30,6 +30,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,9 +64,45 @@ fun ProfileScreen(
     onEventClick: (Event) -> Unit,
     onFriendsClick: () -> Unit,
     onCalendarClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onChangeUsernameClick: () -> Unit = {},
+    onSaveUsername: (String) -> Unit = {},
+    onDismissUsername: () -> Unit = {},
 ) {
     val username = uiState.username
+
+    if (uiState.isEditingUsername) {
+        var draft by rememberSaveable { mutableStateOf(username.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = onDismissUsername,
+            title = { Text(stringResource(R.string.profile_change_username)) },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(stringResource(R.string.profile_username_field)) },
+                    prefix = { Text("@") },
+                    singleLine = true,
+                    enabled = !uiState.isSavingUsername,
+                    isError = uiState.usernameErrorRes != null,
+                    supportingText = {
+                        Text(stringResource(uiState.usernameErrorRes ?: R.string.profile_username_rules))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onSaveUsername(draft) }, enabled = !uiState.isSavingUsername) {
+                    LoadingButtonContent(uiState.isSavingUsername, stringResource(R.string.categories_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUsername, enabled = !uiState.isSavingUsername) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -116,6 +155,13 @@ fun ProfileScreen(
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.profile_change_username)) },
+                            onClick = {
+                                menuOpen = false
+                                onChangeUsernameClick()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.profile_log_out)) },
                             onClick = {

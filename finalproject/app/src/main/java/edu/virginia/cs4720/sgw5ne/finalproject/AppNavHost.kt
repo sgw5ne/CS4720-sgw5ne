@@ -37,6 +37,7 @@ object Routes {
     const val CALENDAR = "calendar"
     const val CATEGORIES = "categories"
     const val AVAILABILITY = "availability"
+    const val EDIT_EVENT = "edit_event/{${AddEventViewModel.ARG_EVENT_ID}}"
     const val USER = "user/{${UserProfileViewModel.ARG_UID}}"
     const val CHAT = "chat/{${ChatViewModel.ARG_KIND}}/{${ChatViewModel.ARG_ID}}"
     const val MESSAGE_REQUESTS = "message_requests"
@@ -47,6 +48,7 @@ object Routes {
     fun event(eventId: String) = "event/$eventId"
     fun groupAvailability(groupId: String) = "group/$groupId/availability"
     fun user(uid: String) = "user/$uid"
+    fun editEvent(eventId: String) = "edit_event/$eventId"
     fun chat(key: ChatKey) = when (key) {
         is ChatKey.Group -> "chat/${ChatViewModel.KIND_GROUP}/${key.groupId}"
         is ChatKey.Direct -> "chat/${ChatViewModel.KIND_DIRECT}/${key.otherUid}"
@@ -168,7 +170,8 @@ fun AppNavHost(
                 onDeclineInvite = viewModel::declineInvite,
                 onApproveInvite = viewModel::approveInvite,
                 onRejectInvite = viewModel::rejectInvite,
-                onMessageShown = viewModel::onMessageShown
+                onMessageShown = viewModel::onMessageShown,
+                onUserClick = { navController.navigate(Routes.user(it.uid)) }
             )
         }
 
@@ -187,7 +190,10 @@ fun AppNavHost(
                 },
                 onEventClick = { navController.navigate(Routes.event(it.id)) },
                 onFriendsClick = { navController.navigate(Routes.FRIENDS) },
-                onCalendarClick = { navController.navigate(Routes.CALENDAR) }
+                onCalendarClick = { navController.navigate(Routes.CALENDAR) },
+                onChangeUsernameClick = viewModel::editUsername,
+                onSaveUsername = viewModel::changeUsername,
+                onDismissUsername = viewModel::dismissUsernameEditor
             )
         }
 
@@ -259,6 +265,22 @@ fun AppNavHost(
             )
         }
 
+        // The same form, filled in with an existing event (organizer only).
+        composable(Routes.EDIT_EVENT) {
+            val viewModel: AddEventViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isSaved) {
+                if (uiState.isSaved) navController.popBackStack()
+            }
+            AddEventScreen(
+                uiState = uiState,
+                onSaveClick = viewModel::save,
+                onCancelClick = { navController.popBackStack() },
+                onGroupChange = viewModel::watchGroup,
+                onSeeAvailabilityClick = { navController.navigate(Routes.groupAvailability(it)) }
+            )
+        }
+
         composable(Routes.MESSAGES) {
             val viewModel: MessagesViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
@@ -310,6 +332,7 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onAddFriendClick = viewModel::addFriend,
                 onAcceptFriendClick = viewModel::acceptFriend,
+                onRemoveFriendClick = viewModel::removeFriend,
                 onMessageClick = { navController.navigate(Routes.chat(ChatKey.Direct(uiState.uid))) },
                 onGroupClick = { navController.navigate(Routes.group(it)) },
                 onUserClick = { navController.navigate(Routes.user(it.uid)) }
@@ -349,6 +372,9 @@ fun AppNavHost(
         composable(Routes.GROUP) {
             val viewModel: GroupDetailViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.hasLeft) {
+                if (uiState.hasLeft) navController.popBackStack()
+            }
             GroupDetailScreen(
                 uiState = uiState,
                 onBackClick = { navController.popBackStack() },
@@ -363,7 +389,14 @@ fun AppNavHost(
                 onSettingsClick = viewModel::openSettings,
                 onRequireAdminApprovalChange = viewModel::setRequireAdminApproval,
                 onDismissSettings = viewModel::dismissSettings,
-                onMessageShown = viewModel::onMessageShown
+                onMessageShown = viewModel::onMessageShown,
+                manage = GroupManagement(
+                    onRename = viewModel::rename,
+                    onLeave = viewModel::leave,
+                    onRemoveMember = viewModel::removeMember,
+                    onSetAdmin = viewModel::setAdmin,
+                    onTransferOwnership = viewModel::transferOwnership,
+                )
             )
         }
 
@@ -381,7 +414,8 @@ fun AppNavHost(
                 onDeleteClick = viewModel::delete,
                 onUploadMedia = viewModel::upload,
                 onDeleteMedia = viewModel::deleteMedia,
-                onMediaMessageShown = viewModel::mediaMessageShown
+                onMediaMessageShown = viewModel::mediaMessageShown,
+                onEditClick = { uiState.event?.let { navController.navigate(Routes.editEvent(it.id)) } }
             )
         }
     }

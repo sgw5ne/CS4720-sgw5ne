@@ -64,7 +64,8 @@ fun EventDetailsScreen(
     onUploadMedia: (List<Uri>) -> Unit,
     onDeleteMedia: (EventMedia) -> Unit,
     onMediaMessageShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEditClick: () -> Unit = {},
 ) {
     val event = uiState.event
     val context = LocalContext.current
@@ -106,6 +107,7 @@ fun EventDetailsScreen(
                     onJoinClick = onJoinClick,
                     onLeaveClick = onLeaveClick,
                     onDeleteClick = onDeleteClick,
+                    onEditClick = onEditClick,
                     onUploadMedia = onUploadMedia,
                     onDeleteMedia = onDeleteMedia
                 )
@@ -121,6 +123,7 @@ private fun EventDetailsContent(
     onJoinClick: () -> Unit,
     onLeaveClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onEditClick: () -> Unit,
     onUploadMedia: (List<Uri>) -> Unit,
     onDeleteMedia: (EventMedia) -> Unit
 ) {
@@ -185,6 +188,11 @@ private fun EventDetailsContent(
         when {
             event.isOrganizer -> {
                 Note(R.string.event_you_organize)
+                OutlinedButton(
+                    onClick = onEditClick,
+                    enabled = !uiState.isWorking,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.edit_event_title)) }
                 OutlinedButton(
                     onClick = { confirmDelete = true },
                     enabled = !uiState.isWorking,

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -82,18 +83,26 @@ fun AddEventScreen(
     onGroupChange: (String?) -> Unit = {},
     onSeeAvailabilityClick: (groupId: String) -> Unit = {},
 ) {
+    // Editing: wait for the event, so the form starts with its values.
+    if (uiState.isLoadingEvent) {
+        Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxSize()) { CircularProgressIndicator() }
+        return
+    }
+    val initial = uiState.initial
+    val isEditing = uiState.editingEventId != null
+
     // All saveable, so a half-filled form (and an open picker) survives rotation.
-    var title by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
+    var location by rememberSaveable { mutableStateOf(initial?.location.orEmpty()) }
     // null = "Just me" (a personal event)
     var groupId by rememberSaveable { mutableStateOf(uiState.initialGroupId) }
     var groupMenuOpen by rememberSaveable { mutableStateOf(false) }
     // null = no category. Only used for personal events.
-    var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryId by rememberSaveable { mutableStateOf(initial?.categoryId) }
     var categoryMenuOpen by rememberSaveable { mutableStateOf(false) }
-    var dateUtcMillis by rememberSaveable { mutableStateOf<Long?>(null) }
-    var startMinute by rememberSaveable { mutableStateOf<Int?>(null) }
-    var endMinute by rememberSaveable { mutableStateOf<Int?>(null) }
+    var dateUtcMillis by rememberSaveable { mutableStateOf(initial?.dateUtcMillis) }
+    var startMinute by rememberSaveable { mutableStateOf(initial?.startMinute) }
+    var endMinute by rememberSaveable { mutableStateOf(initial?.endMinute) }
     var openPicker by rememberSaveable { mutableStateOf(Picker.NONE) }
     val enabled = !uiState.isSaving
 
@@ -115,7 +124,7 @@ fun AddEventScreen(
             modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp)
         ) {
             Text(
-                text = stringResource(R.string.profile_add_event),
+                text = stringResource(if (isEditing) R.string.edit_event_title else R.string.profile_add_event),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(bottom = 8.dp).semantics { heading() }
@@ -155,8 +164,9 @@ fun AddEventScreen(
                 PickerField(
                     label = stringResource(R.string.add_event_field_group),
                     value = selectedGroupName ?: stringResource(R.string.add_event_just_me),
-                    icon = Icons.Filled.ArrowDropDown,
-                    enabled = enabled,
+                    icon = if (isEditing) null else Icons.Filled.ArrowDropDown,
+                    // An event stays in its group (or stays personal) once it's made.
+                    enabled = enabled && !isEditing,
                     onClick = { groupMenuOpen = true },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -273,7 +283,10 @@ fun AddEventScreen(
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                LoadingButtonContent(uiState.isSaving, stringResource(R.string.add_event_save))
+                LoadingButtonContent(
+                    uiState.isSaving,
+                    stringResource(if (isEditing) R.string.edit_event_save else R.string.add_event_save)
+                )
             }
 
             TextButton(onClick = onCancelClick, enabled = enabled) {

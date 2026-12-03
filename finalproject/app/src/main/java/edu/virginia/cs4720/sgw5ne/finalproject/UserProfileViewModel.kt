@@ -110,6 +110,8 @@ class UserProfileViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         incoming.firstOrNull { it.user.uid == uid }?.let { friendRepository.accept(it) }
     }
 
+    fun removeFriend() = run { friendRepository.removeFriend(uid) }
+
     private fun run(action: suspend () -> Unit) {
         if (_uiState.value.isWorking) return
         _uiState.update { it.copy(isWorking = true, errorRes = null) }

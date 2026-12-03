@@ -26,6 +26,10 @@ data class ProfileUiState(
     val todayEvents: List<Event> = emptyList(),
     val isLoading: Boolean = true,
     @StringRes val loadErrorRes: Int? = null,
+    /** The change-username dialog is open. */
+    val isEditingUsername: Boolean = false,
+    val isSavingUsername: Boolean = false,
+    @StringRes val usernameErrorRes: Int? = null,
 )
 
 class ProfileViewModel(
@@ -63,4 +67,38 @@ class ProfileViewModel(
     }
 
     fun logOut() = authRepository.logOut()
+
+    fun editUsername() {
+        _uiState.update { it.copy(isEditingUsername = true, usernameErrorRes = null) }
+    }
+
+    fun dismissUsernameEditor() {
+        if (_uiState.value.isSavingUsername) return
+        _uiState.update { it.copy(isEditingUsername = false, usernameErrorRes = null) }
+    }
+
+    /** Same rules as sign-up: 3–20 letters, numbers, dots or underscores, and not taken. */
+    fun changeUsername(username: String) {
+        val trimmed = username.trim().removePrefix("@")
+        if (!SignUpViewModel.USERNAME_PATTERN.matches(trimmed)) {
+            _uiState.update { it.copy(usernameErrorRes = R.string.error_invalid_username) }
+            return
+        }
+        if (trimmed == _uiState.value.username) {
+            _uiState.update { it.copy(isEditingUsername = false) }
+            return
+        }
+        _uiState.update { it.copy(isSavingUsername = true, usernameErrorRes = null) }
+        viewModelScope.launch {
+            try {
+                if (authRepository.changeUsername(trimmed)) {
+                    _uiState.update { it.copy(username = trimmed, isSavingUsername = false, isEditingUsername = false) }
+                } else {
+                    _uiState.update { it.copy(isSavingUsername = false, usernameErrorRes = R.string.error_username_taken) }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSavingUsername = false, usernameErrorRes = firebaseErrorMessage(e)) }
+            }
+        }
+    }
 }

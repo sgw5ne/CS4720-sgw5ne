@@ -40,6 +40,9 @@ sealed interface GroupMessage {
     /** The invite is waiting for an admin to approve it. */
     data class SentForApproval(val username: String) : GroupMessage
     data class Failed(@StringRes val errorRes: Int) : GroupMessage
+
+    /** Something worked: [textRes] with [arg] (a username or group name) filled in. */
+    data class Done(@StringRes val textRes: Int, val arg: String = "") : GroupMessage
 }
 
 data class GroupDetailUiState(
@@ -65,7 +68,13 @@ data class GroupDetailUiState(
     val showSettings: Boolean = false,
     val isSavingSettings: Boolean = false,
     val message: GroupMessage? = null,
+    /** A member change (remove, admin, owner) or leaving is running. */
+    val isManaging: Boolean = false,
+    /** You left the group; the screen goes back. */
+    val hasLeft: Boolean = false,
 ) {
+    val isOwner: Boolean get() = myUid != null && group?.ownerId == myUid
+
     val isAdmin: Boolean get() = myUid != null && group?.adminIds?.contains(myUid) == true
 
     /** Your friends who aren't in this group yet: the ones you can invite. */
@@ -90,8 +99,8 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val _uiState = MutableStateFlow(GroupDetailUiState(myUid = FirebaseAuth.getInstance().currentUser?.uid))
     val uiState: StateFlow<GroupDetailUiState> = _uiState.asStateFlow()
 
-    /** Member ids we last looked up usernames for, so we only refetch when membership changes. */
-    private var loadedMemberIds: List<String>? = null
+    /** Usernames of members so far; only new members are looked up. */
+    private var memberNames: Map<String, String> = emptyMap()
 
     init {
         viewModelScope.launch {
@@ -99,7 +108,8 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 .catch { e -> _uiState.update { it.copy(isLoading = false, errorRes = firebaseErrorMessage(e)) } }
                 .collect { group ->
                     _uiState.update { it.copy(group = group, isLoading = false, isMissing = group == null) }
-                    if (group != null && group.memberIds != loadedMemberIds) loadMembers(group)
+                    // Roles change too (admins, owner), so rebuild the list on every update.
+                    if (group != null) loadMembers(group)
                 }
         }
         viewModelScope.launch {
@@ -125,9 +135,12 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     }
 
     private fun loadMembers(group: Group) {
-        loadedMemberIds = group.memberIds
         viewModelScope.launch {
-            val names = runCatching { userRepository.usernames(group.memberIds) }.getOrDefault(emptyMap())
+            val missing = group.memberIds.filter { it !in memberNames }
+            if (missing.isNotEmpty()) {
+                memberNames = memberNames + runCatching { userRepository.usernames(missing) }.getOrDefault(emptyMap())
+            }
+            val names = memberNames
             val members = group.memberIds.map { uid ->
                 GroupMember(
                     uid = uid,
@@ -190,6 +203,54 @@ class GroupDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 _uiState.update {
                     it.copy(isSavingSettings = false, message = GroupMessage.Failed(firebaseErrorMessage(e)))
                 }
+            }
+        }
+    }
+
+    /** Admins: renames the group (and the name shown on its events and invites). */
+    fun rename(name: String) {
+        val trimmed = name.trim()
+        val error = when {
+            trimmed.isEmpty() -> R.string.groups_error_name_required
+            trimmed.length > GroupRepository.MAX_NAME_LENGTH -> R.string.groups_error_name_too_long
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(message = GroupMessage.Failed(error)) }
+            return
+        }
+        manage(GroupMessage.Done(R.string.group_renamed, trimmed)) { groupRepository.rename(groupId, trimmed) }
+    }
+
+    fun leave() = manage(null) {
+        groupRepository.leave(groupId)
+        _uiState.update { it.copy(hasLeft = true) }
+    }
+
+    fun removeMember(member: GroupMember) =
+        manage(GroupMessage.Done(R.string.group_member_removed, member.username)) {
+            groupRepository.removeMember(groupId, member.uid)
+        }
+
+    fun setAdmin(member: GroupMember, admin: Boolean) =
+        manage(GroupMessage.Done(if (admin) R.string.group_admin_added else R.string.group_admin_removed, member.username)) {
+            groupRepository.setAdmin(groupId, member.uid, admin)
+        }
+
+    fun transferOwnership(member: GroupMember) =
+        manage(GroupMessage.Done(R.string.group_owner_changed, member.username)) {
+            groupRepository.transferOwnership(groupId, member.uid)
+        }
+
+    private fun manage(success: GroupMessage?, action: suspend () -> Unit) {
+        if (_uiState.value.isManaging) return
+        _uiState.update { it.copy(isManaging = true) }
+        viewModelScope.launch {
+            try {
+                action()
+                _uiState.update { it.copy(isManaging = false, message = success ?: it.message) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isManaging = false, message = GroupMessage.Failed(firebaseErrorMessage(e))) }
             }
         }
     }

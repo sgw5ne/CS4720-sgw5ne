@@ -87,6 +87,48 @@ class GroupRepository(
         groups.document(groupId).update("requireAdminApproval", required).await()
     }
 
+    /**
+     * Admins: renames the group, then updates the name copied onto its events and pending
+     * invites (the group first, so the rules can check the copies against the new name).
+     */
+    suspend fun rename(groupId: String, name: String) {
+        groups.document(groupId).update(mapOf("name" to name, "nameLower" to name.lowercase())).await()
+        val copies = db.collection(EventRepository.EVENTS).whereEqualTo("groupId", groupId).get().await().documents +
+            db.collection(GroupInviteRepository.GROUP_INVITES).whereEqualTo("groupId", groupId).get().await().documents
+        copies.filter { it.getString("groupName") != name }.chunked(450).forEach { chunk ->
+            db.batch().apply { chunk.forEach { update(it.reference, "groupName", name) } }.commit().await()
+        }
+    }
+
+    /** Leaves the group (not for the owner, who hands ownership on first). */
+    suspend fun leave(groupId: String) {
+        val uid = auth.currentUser?.uid ?: error("Must be signed in")
+        groups.document(groupId).update(
+            mapOf("memberIds" to FieldValue.arrayRemove(uid), "adminIds" to FieldValue.arrayRemove(uid))
+        ).await()
+    }
+
+    /** Admins: removes [uid] from the group (only the owner can remove another admin). */
+    suspend fun removeMember(groupId: String, uid: String) {
+        groups.document(groupId).update(
+            mapOf("memberIds" to FieldValue.arrayRemove(uid), "adminIds" to FieldValue.arrayRemove(uid))
+        ).await()
+    }
+
+    /** Admins make a member an admin; only the owner takes it away. */
+    suspend fun setAdmin(groupId: String, uid: String, admin: Boolean) {
+        groups.document(groupId).update(
+            "adminIds", if (admin) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
+        ).await()
+    }
+
+    /** Owner: hands the group to another member, who also becomes an admin. You stay an admin. */
+    suspend fun transferOwnership(groupId: String, newOwnerId: String) {
+        groups.document(groupId).update(
+            mapOf("ownerId" to newOwnerId, "adminIds" to FieldValue.arrayUnion(newOwnerId))
+        ).await()
+    }
+
     private fun DocumentSnapshot.toGroup(): Group? {
         val name = getString("name") ?: return null
         @Suppress("UNCHECKED_CAST")

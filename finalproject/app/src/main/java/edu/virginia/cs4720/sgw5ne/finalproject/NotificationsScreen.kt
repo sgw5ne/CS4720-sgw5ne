@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -58,7 +59,8 @@ fun NotificationsScreen(
     onApproveInvite: (GroupInvite) -> Unit,
     onRejectInvite: (GroupInvite) -> Unit,
     onMessageShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onUserClick: (UserSummary) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val message = when (val m = uiState.message) {
@@ -118,7 +120,9 @@ fun NotificationsScreen(
                                 isBusy = busy == request.id,
                                 enabled = busy == null,
                                 onPositive = { onAcceptFriend(request) },
-                                onNegative = { onDeclineFriend(request) }
+                                onNegative = { onDeclineFriend(request) },
+                                profile = request.user,
+                                onProfileClick = onUserClick
                             )
                         }
                     }
@@ -133,7 +137,9 @@ fun NotificationsScreen(
                                 isBusy = busy == invite.id,
                                 enabled = busy == null,
                                 onPositive = { onJoinGroup(invite) },
-                                onNegative = { onDeclineInvite(invite) }
+                                onNegative = { onDeclineInvite(invite) },
+                                profile = invite.inviter,
+                                onProfileClick = onUserClick
                             )
                         }
                     }
@@ -152,7 +158,9 @@ fun NotificationsScreen(
                                 isBusy = busy == invite.id,
                                 enabled = busy == null,
                                 onPositive = { onApproveInvite(invite) },
-                                onNegative = { onRejectInvite(invite) }
+                                onNegative = { onRejectInvite(invite) },
+                                profile = invite.invitee,
+                                onProfileClick = onUserClick
                             )
                         }
                     }
@@ -172,6 +180,8 @@ private fun NotificationCard(
     enabled: Boolean,
     onPositive: () -> Unit,
     onNegative: () -> Unit,
+    profile: UserSummary? = null,
+    onProfileClick: (UserSummary) -> Unit = {},
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -191,7 +201,13 @@ private fun NotificationCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
+            if (profile != null) {
+                TextButton(onClick = { onProfileClick(profile) }) {
+                    Text(stringResource(R.string.notifications_view_profile, profile.username))
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onPositive, enabled = enabled) {
                     LoadingButtonContent(isBusy, positiveLabel)

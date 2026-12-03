@@ -46,9 +46,9 @@ class SignUpViewModel(
         }
     }
 
-    private companion object {
+    companion object {
         /** Firebase Auth's own minimum. */
-        const val MIN_PASSWORD_LENGTH = 6
+        private const val MIN_PASSWORD_LENGTH = 6
 
         /** 3–20 letters, numbers, dots or underscores (so "@username" reads cleanly). */
         val USERNAME_PATTERN = Regex("^[A-Za-z0-9._]{3,20}$")

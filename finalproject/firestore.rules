@@ -214,8 +214,10 @@ service cloud.firestore {
     // Every group is invite-only (see groupInvites below).
     //       read = members only.
     //       create = any signed-in user, listed as owner, only admin and only member.
-    //       update = admins edit details and settings; someone with an accepted-ready invite
-    //                adds only themselves; members except the owner remove only themselves.
+    //       update = admins edit details and settings, make members admins and remove members
+    //                (the owner also removes admins and their admin role); the owner hands the
+    //                group to another member; someone with an accepted-ready invite adds only
+    //                themselves; members except the owner remove only themselves.
     //       delete = owner only.
     function validGroupDetails(data) {
       return data.name is string
@@ -235,6 +237,47 @@ service cloud.firestore {
         .data.status == 'awaitingInvitee';
     }
 
+    // Admin and owner changes to who's in the group and who runs it. Admins stay members, and
+    // the owner is always a member and an admin.
+    function keepsRolesValid() {
+      return request.resource.data.memberIds.toSet().hasAll(request.resource.data.adminIds)
+        && request.resource.data.ownerId in request.resource.data.adminIds;
+    }
+
+    function isOwner() {
+      return request.auth.uid == resource.data.ownerId;
+    }
+
+    // Exactly one member removed (with their admin role); never the owner; an admin only by the owner.
+    function removesOneMember() {
+      let removed = resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet());
+      return changedOnly(['memberIds', 'adminIds'])
+        && removed.size() == 1
+        && resource.data.memberIds.toSet().hasAll(request.resource.data.memberIds)
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+        && request.resource.data.adminIds.toSet() == resource.data.adminIds.toSet().difference(removed)
+        && !(resource.data.ownerId in removed)
+        && (isOwner() || resource.data.adminIds.toSet().intersection(removed).size() == 0);
+    }
+
+    // Admins add one member to adminIds; the owner may also take admins away.
+    function changesAdmins() {
+      return changedOnly(['adminIds'])
+        && keepsRolesValid()
+        && (isOwner()
+          || (request.resource.data.adminIds.toSet().hasAll(resource.data.adminIds)
+            && request.resource.data.adminIds.size() == resource.data.adminIds.size() + 1));
+    }
+
+    // The owner hands the group to another member.
+    function transfersOwnership() {
+      return isOwner()
+        && changedOnly(['ownerId', 'adminIds'])
+        && request.resource.data.ownerId in resource.data.memberIds
+        && request.resource.data.adminIds.toSet().hasAll(resource.data.adminIds)
+        && keepsRolesValid();
+    }
+
     match /groups/{groupId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
 
@@ -252,6 +295,8 @@ service cloud.firestore {
         (request.auth.uid in resource.data.adminIds
           && changedOnly(['name', 'nameLower', 'requireAdminApproval'])
           && validGroupDetails(request.resource.data))
+        || (request.auth.uid in resource.data.adminIds && (removesOneMember() || changesAdmins()))
+        || transfersOwnership()
         // Someone invited joins by adding only themselves. The app deletes the invite in
         // the same batch; get() sees the invite as it was before the batch.
         || (hasInviteReady(groupId)
@@ -398,6 +443,18 @@ service cloud.firestore {
         ((resource.data.proposerId == request.auth.uid || isGroupAdmin(resource.data.groupId))
           && changedOnly(['title', 'location', 'startAt', 'endAt'])
           && validEventDetails(request.resource.data))
+        // The organizer edits a personal event: details and its category (and so its sharing) at once.
+        || (resource.data.proposerId == request.auth.uid
+          && resource.data.groupId == null
+          && changedOnly(['title', 'location', 'startAt', 'endAt',
+                          'categoryId', 'categoryName', 'categoryColor', 'sharedWithFriends', 'sharedGroupIds'])
+          && validEventDetails(request.resource.data)
+          && validEventCategory(request.resource.data))
+        // After a rename, an admin updates the group name copied onto the group's events.
+        || (resource.data.groupId != null
+          && isGroupAdmin(resource.data.groupId)
+          && changedOnly(['groupName'])
+          && request.resource.data.groupName == groupData(resource.data.groupId).name)
         // The owner of a personal event changes its category (and so its sharing).
         || (resource.data.proposerId == request.auth.uid
           && resource.data.groupId == null
@@ -461,7 +518,8 @@ service cloud.firestore {
     // person joins (see groups update) or declines.
     //   read / delete = the invited person, whoever sent it, or a group admin.
     //   create = a member inviting one of their friends who isn't in the group yet.
-    //   update = an admin approving ('awaitingAdmin' -> 'awaitingInvitee'), nothing else.
+    //   update = an admin approving ('awaitingAdmin' -> 'awaitingInvitee'), or refreshing the
+    //            group name after a rename.
     match /groupInvites/{inviteId} {
       allow read, delete: if signedIn()
         && (request.auth.uid == resource.data.inviteeId
@@ -487,9 +545,12 @@ service cloud.firestore {
 
       allow update: if signedIn()
         && isGroupAdmin(resource.data.groupId)
-        && resource.data.status == 'awaitingAdmin'
-        && request.resource.data.status == 'awaitingInvitee'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+        && ((resource.data.status == 'awaitingAdmin'
+            && request.resource.data.status == 'awaitingInvitee'
+            && changedOnly(['status']))
+          // After a rename, the group name copied onto pending invites.
+          || (changedOnly(['groupName'])
+            && request.resource.data.groupName == groupData(resource.data.groupId).name));
     }
   }
 }

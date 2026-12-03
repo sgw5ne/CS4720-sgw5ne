@@ -117,6 +117,12 @@ class FriendRepository(
         ).await()
     }
 
+    /** Stops being friends with [uid] (for both of you). */
+    suspend fun removeFriend(uid: String) {
+        val me = this.uid ?: error("Must be signed in")
+        friendships.document(friendshipId(me, uid)).delete().await()
+    }
+
     /** Declines an incoming request or cancels an outgoing one. */
     suspend fun deleteRequest(request: FriendRequest) {
         requests.document(request.id).delete().await()

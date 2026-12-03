@@ -53,6 +53,36 @@ class AuthRepository(
         return db.collection(USERS).document(uid).get().await().getString("username")
     }
 
+    /**
+     * Changes your username, if no one else has it (checked first, so two people renaming at the
+     * same moment could still collide). Also refreshes your name on copies of your events
+     * shared to groups.
+     * @return false if the name is taken
+     */
+    suspend fun changeUsername(username: String): Boolean {
+        val uid = auth.currentUser?.uid ?: error("Must be signed in")
+        val lower = username.lowercase()
+        val taken = db.collection(USERS).whereEqualTo("usernameLower", lower).limit(2).get().await()
+            .documents.any { it.id != uid }
+        if (taken) return false
+        db.collection(USERS).document(uid)
+            .update(mapOf("username" to username, "usernameLower" to lower)).await()
+
+        // Your shared personal events carry your name for the groups that see them.
+        val mine = db.collection(EventRepository.EVENTS).whereArrayContains("memberIds", uid).get().await().documents
+            .filter { it.getString("proposerId") == uid }
+        val mirrors = mine.flatMap { event ->
+            (event.get("sharedGroupIds") as? List<*>)?.filterIsInstance<String>().orEmpty().map { groupId ->
+                db.collection(GroupRepository.GROUPS).document(groupId)
+                    .collection(EventRepository.SHARED_EVENTS).document(event.id)
+            }
+        }
+        mirrors.chunked(450).forEach { chunk ->
+            db.batch().apply { chunk.forEach { update(it, "ownerName", username) } }.commit().await()
+        }
+        return true
+    }
+
     fun logOut() {
         auth.signOut()
     }

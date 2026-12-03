@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -27,7 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +54,29 @@ fun UserProfileScreen(
     onBackClick: () -> Unit,
     onAddFriendClick: () -> Unit,
     onAcceptFriendClick: () -> Unit,
+    onRemoveFriendClick: () -> Unit,
     onMessageClick: () -> Unit,
     onGroupClick: (String) -> Unit,
     onUserClick: (UserSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var confirmRemove by rememberSaveable { mutableStateOf(false) }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text(stringResource(R.string.user_remove_friend_title, uiState.username)) },
+            text = { Text(stringResource(R.string.user_remove_friend_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirmRemove = false; onRemoveFriendClick() }) {
+                    Text(stringResource(R.string.user_remove_friend), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -119,6 +143,11 @@ fun UserProfileScreen(
                             }
                             Button(onClick = onMessageClick, modifier = buttonModifier) {
                                 Text(stringResource(R.string.user_message))
+                            }
+                        }
+                        if (uiState.connection == Connection.FRIENDS) {
+                            TextButton(onClick = { confirmRemove = true }, enabled = !uiState.isWorking) {
+                                Text(stringResource(R.string.user_remove_friend), color = MaterialTheme.colorScheme.error)
                             }
                         }
                         if (uiState.connection != Connection.FRIENDS) {

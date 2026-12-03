@@ -110,6 +110,50 @@ class EventRepository(
         batch.commit().await()
     }
 
+    /**
+     * The organizer changes an event's details. Personal events also take [category] (null =
+     * none), which decides who it's shared with: copies in groups no longer shared with are
+     * removed, and the rest are rewritten. A group event's group can't change.
+     */
+    suspend fun updateEvent(
+        eventId: String,
+        title: String,
+        location: String,
+        start: Instant,
+        end: Instant,
+        category: Category?,
+    ) {
+        val uid = uid ?: error("Must be signed in")
+        val ref = events.document(eventId)
+        val snapshot = ref.get().await()
+        val startAt = start.toTimestamp()
+        val endAt = end.toTimestamp()
+        val details = mutableMapOf<String, Any?>(
+            "title" to title,
+            "location" to location,
+            "startAt" to startAt,
+            "endAt" to endAt,
+        )
+        val batch = db.batch()
+        if (snapshot.getString("groupId") == null) {
+            details += categoryFields(category)
+            val oldGroups = (snapshot.get("sharedGroupIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val newGroups = category?.sharedGroupIds.orEmpty()
+            (oldGroups - newGroups.toSet()).forEach { batch.delete(sharedEventRef(it, eventId)) }
+            if (newGroups.isNotEmpty()) {
+                val ownerName = myUsername(uid)
+                newGroups.forEach { groupId ->
+                    batch.set(
+                        sharedEventRef(groupId, eventId),
+                        mirrorData(uid, ownerName, title, location, startAt, endAt, category)
+                    )
+                }
+            }
+        }
+        batch.update(ref, details)
+        batch.commit().await()
+    }
+
     /** Adds the current user to the event's going list. */
     suspend fun join(eventId: String) {
         val uid = uid ?: error("Must be signed in")

@@ -46,6 +46,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import edu.virginia.cs4720.sgw5ne.finalproject.data.GroupRepository
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +96,8 @@ fun GroupDetailScreen(
     onRequireAdminApprovalChange: (Boolean) -> Unit,
     onDismissSettings: () -> Unit,
     onMessageShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    manage: GroupManagement = GroupManagement(),
 ) {
     val group = uiState.group
 
@@ -100,6 +106,7 @@ fun GroupDetailScreen(
         is GroupMessage.Invited -> stringResource(R.string.group_invite_sent, m.username)
         is GroupMessage.SentForApproval -> stringResource(R.string.group_invite_sent_for_approval, m.username)
         is GroupMessage.Failed -> stringResource(m.errorRes)
+        is GroupMessage.Done -> stringResource(m.textRes, m.arg)
         null -> null
     }
     LaunchedEffect(message) {
@@ -179,7 +186,8 @@ fun GroupDetailScreen(
                     onEventClick = onEventClick,
                     onAvailabilityClick = onAvailabilityClick,
                     onMemberClick = onMemberClick,
-                    onInviteFriendsClick = onInviteFriendsClick
+                    onInviteFriendsClick = onInviteFriendsClick,
+                    manage = manage
                 )
             }
         }
@@ -200,8 +208,10 @@ fun GroupDetailScreen(
 
     if (uiState.showSettings && group != null) {
         GroupSettingsDialog(
+            groupName = group.name,
             requireAdminApproval = group.requireAdminApproval,
-            isSaving = uiState.isSavingSettings,
+            isSaving = uiState.isSavingSettings || uiState.isManaging,
+            onRename = manage.onRename,
             onRequireAdminApprovalChange = onRequireAdminApprovalChange,
             onDismiss = onDismissSettings
         )
@@ -294,15 +304,35 @@ private fun InviteFriendsDialog(
 /** Admin settings. The switch saves straight away. */
 @Composable
 private fun GroupSettingsDialog(
+    groupName: String,
     requireAdminApproval: Boolean,
     isSaving: Boolean,
+    onRename: (String) -> Unit,
     onRequireAdminApprovalChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var name by rememberSaveable(groupName) { mutableStateOf(groupName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.group_settings)) },
         text = {
+          Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Rename: saved with its own button, since the switch below saves as soon as it's flipped.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.group_setting_name)) },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    isError = name.trim().length > GroupRepository.MAX_NAME_LENGTH,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { onRename(name) },
+                    enabled = !isSaving && name.trim().isNotEmpty() && name.trim() != groupName
+                ) { Text(stringResource(R.string.group_setting_rename)) }
+            }
             // The whole row toggles the switch: a large touch target and one TalkBack announcement.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -333,6 +363,7 @@ private fun GroupSettingsDialog(
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = requireAdminApproval, onCheckedChange = null, enabled = !isSaving)
             }
+          }
         },
         confirmButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
@@ -349,8 +380,11 @@ private fun GroupContent(
     onEventClick: (Event) -> Unit,
     onAvailabilityClick: () -> Unit,
     onMemberClick: (String) -> Unit,
-    onInviteFriendsClick: () -> Unit
+    onInviteFriendsClick: () -> Unit,
+    manage: GroupManagement,
 ) {
+    var confirm by remember { mutableStateOf<PendingConfirm?>(null) }
+
     var showPast by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
@@ -435,17 +469,56 @@ private fun GroupContent(
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.background)
                         MemberRow(
                             member,
-                            onClick = if (member.uid == uiState.myUid) null else ({ onMemberClick(member.uid) })
+                            onClick = if (member.uid == uiState.myUid) null else ({ onMemberClick(member.uid) }),
+                            actions = memberActions(uiState, member),
+                            enabled = !uiState.isManaging,
+                            onAction = { action ->
+                                when (action) {
+                                    MemberAction.MAKE_ADMIN -> manage.onSetAdmin(member, true)
+                                    MemberAction.REMOVE_ADMIN -> manage.onSetAdmin(member, false)
+                                    MemberAction.MAKE_OWNER -> confirm = PendingConfirm.Transfer(member)
+                                    MemberAction.REMOVE -> confirm = PendingConfirm.Remove(member)
+                                }
+                            }
                         )
                     }
                 }
             }
         }
+
+        item(key = "leave") {
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                TextButton(
+                    onClick = { confirm = PendingConfirm.Leave },
+                    enabled = !uiState.isOwner && !uiState.isManaging
+                ) {
+                    Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error)
+                }
+                if (uiState.isOwner) {
+                    Text(
+                        stringResource(R.string.group_owner_cant_leave),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    confirm?.let {
+        ConfirmDialog(confirm = it, groupName = group.name, manage = manage, onDismiss = { confirm = null })
     }
 }
 
 @Composable
-private fun MemberRow(member: GroupMember, onClick: (() -> Unit)?) {
+private fun MemberRow(
+    member: GroupMember,
+    onClick: (() -> Unit)?,
+    actions: List<MemberAction>,
+    enabled: Boolean,
+    onAction: (MemberAction) -> Unit,
+) {
     ListItem(
         modifier = if (onClick == null) Modifier
         else Modifier.clickable(onClickLabel = stringResource(R.string.user_open_profile), onClick = onClick),
@@ -463,14 +536,128 @@ private fun MemberRow(member: GroupMember, onClick: (() -> Unit)?) {
                 member.isAdmin -> R.string.group_role_admin
                 else -> null
             }
-            if (roleRes != null) {
-                Text(
-                    text = stringResource(roleRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (roleRes != null) {
+                    Text(
+                        text = stringResource(roleRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (actions.isNotEmpty()) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }, enabled = enabled) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.group_member_options, member.username)
+                            )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            actions.forEach { action ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(action.labelRes),
+                                            color = if (action == MemberAction.REMOVE) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = { menuOpen = false; onAction(action) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    )
+}
+
+/** What an admin or the owner can do to a member, from the member's menu. */
+enum class MemberAction(@StringRes val labelRes: Int) {
+    MAKE_ADMIN(R.string.group_make_admin),
+    REMOVE_ADMIN(R.string.group_remove_admin),
+    MAKE_OWNER(R.string.group_make_owner),
+    REMOVE(R.string.group_remove_member),
+}
+
+/**
+ * Who can do what (matches firestore.rules): admins make members admins and remove members;
+ * the owner also removes admins, takes the admin role away, and hands the group on.
+ * Nobody acts on the owner or on themselves here.
+ */
+private fun memberActions(uiState: GroupDetailUiState, member: GroupMember): List<MemberAction> {
+    if (!uiState.isAdmin || member.uid == uiState.myUid || member.isOwner) return emptyList()
+    return buildList {
+        if (!member.isAdmin) add(MemberAction.MAKE_ADMIN)
+        if (uiState.isOwner && member.isAdmin) add(MemberAction.REMOVE_ADMIN)
+        if (uiState.isOwner) add(MemberAction.MAKE_OWNER)
+        if (!member.isAdmin || uiState.isOwner) add(MemberAction.REMOVE)
+    }
+}
+
+/** A step that needs a yes first. */
+private sealed interface PendingConfirm {
+    data class Remove(val member: GroupMember) : PendingConfirm
+    data class Transfer(val member: GroupMember) : PendingConfirm
+    data object Leave : PendingConfirm
+}
+
+/** The group page's management actions, wired to GroupDetailViewModel. */
+data class GroupManagement(
+    val onRename: (String) -> Unit = {},
+    val onLeave: () -> Unit = {},
+    val onRemoveMember: (GroupMember) -> Unit = {},
+    val onSetAdmin: (GroupMember, Boolean) -> Unit = { _, _ -> },
+    val onTransferOwnership: (GroupMember) -> Unit = {},
+)
+
+@Composable
+private fun ConfirmDialog(
+    confirm: PendingConfirm,
+    groupName: String,
+    manage: GroupManagement,
+    onDismiss: () -> Unit,
+) {
+    val (title, body, action) = when (confirm) {
+        is PendingConfirm.Remove -> Triple(
+            stringResource(R.string.group_remove_title, confirm.member.username),
+            stringResource(R.string.group_remove_body),
+            stringResource(R.string.group_remove_member)
+        )
+        is PendingConfirm.Transfer -> Triple(
+            stringResource(R.string.group_make_owner_title, confirm.member.username),
+            stringResource(R.string.group_make_owner_body),
+            stringResource(R.string.group_make_owner)
+        )
+        PendingConfirm.Leave -> Triple(
+            stringResource(R.string.group_leave_title, groupName),
+            stringResource(R.string.group_leave_body),
+            stringResource(R.string.group_leave)
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                when (confirm) {
+                    is PendingConfirm.Remove -> manage.onRemoveMember(confirm.member)
+                    is PendingConfirm.Transfer -> manage.onTransferOwnership(confirm.member)
+                    PendingConfirm.Leave -> manage.onLeave()
+                }
+            }) {
+                Text(
+                    action,
+                    color = if (confirm is PendingConfirm.Transfer) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 

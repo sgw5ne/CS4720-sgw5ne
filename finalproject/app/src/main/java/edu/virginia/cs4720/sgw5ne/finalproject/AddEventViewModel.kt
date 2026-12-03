@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -41,6 +42,25 @@ data class AddEventUiState(
     val schedules: List<MemberAvailability> = emptyList(),
     /** How many members the chosen group has. */
     val groupMemberCount: Int = 0,
+    /** Editing this event (from the route), or null when adding a new one. */
+    val editingEventId: String? = null,
+    /** Editing: the event is still loading, so the form waits for its values. */
+    val isLoadingEvent: Boolean = false,
+    /** Editing: what the form starts with. */
+    val initial: EventDraft? = null,
+)
+
+/** A form's worth of an event, in the pickers' units. */
+data class EventDraft(
+    val title: String,
+    val location: String,
+    val groupId: String?,
+    val categoryId: String?,
+    /** Midnight UTC of the event's (local) day, as the DatePicker uses. */
+    val dateUtcMillis: Long,
+    val startMinute: Int,
+    val endMinute: Int,
+    val startMillis: Long,
 )
 
 /** Add event. An optional group id comes from the route ("add_event?groupId=..."). */
@@ -50,12 +70,50 @@ class AddEventViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val groupRepository = GroupRepository()
     private val categoryRepository = CategoryRepository()
 
+    private val editingEventId: String? = savedStateHandle[ARG_EVENT_ID]
+
     private val _uiState = MutableStateFlow(
-        AddEventUiState(initialGroupId = savedStateHandle[ARG_GROUP_ID])
+        AddEventUiState(
+            initialGroupId = savedStateHandle[ARG_GROUP_ID],
+            editingEventId = editingEventId,
+            isLoadingEvent = editingEventId != null,
+        )
     )
     val uiState: StateFlow<AddEventUiState> = _uiState.asStateFlow()
 
     init {
+        editingEventId?.let { id ->
+            viewModelScope.launch {
+                try {
+                    val event = eventRepository.observeEvent(id).first()
+                    if (event == null) {
+                        _uiState.update { it.copy(isLoadingEvent = false, errorRes = R.string.event_missing) }
+                        return@launch
+                    }
+                    val zone = ZoneId.systemDefault()
+                    val start = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+                    val end = Instant.ofEpochMilli(event.endMillis).atZone(zone)
+                    _uiState.update {
+                        it.copy(
+                            isLoadingEvent = false,
+                            initialGroupId = event.groupId,
+                            initial = EventDraft(
+                                title = event.title,
+                                location = event.location,
+                                groupId = event.groupId,
+                                categoryId = event.categoryId,
+                                dateUtcMillis = start.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                                startMinute = start.hour * 60 + start.minute,
+                                endMinute = end.hour * 60 + end.minute,
+                                startMillis = event.startMillis,
+                            )
+                        )
+                    }
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isLoadingEvent = false, errorRes = firebaseErrorMessage(e)) }
+                }
+            }
+        }
         viewModelScope.launch {
             groupRepository.observeMyGroups()
                 // If groups can't load, the form still works for personal events.
@@ -144,7 +202,10 @@ class AddEventViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
             groupId != null && group == null -> R.string.add_event_error_group_unavailable
             start == null || end == null -> R.string.add_event_error_pick_date_time
             !end.isAfter(start) -> R.string.add_event_error_end_before_start
-            start.isBefore(Instant.now()) -> R.string.add_event_error_in_past
+            // Editing an event that already happened (e.g. fixing its title) is fine, as long
+            // as it isn't moved into the past.
+            start.isBefore(Instant.now()) && start.toEpochMilli() != _uiState.value.initial?.startMillis ->
+                R.string.add_event_error_in_past
             else -> null
         }
         if (validationError != null || start == null || end == null) {
@@ -155,7 +216,11 @@ class AddEventViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         _uiState.update { it.copy(isSaving = true, errorRes = null) }
         viewModelScope.launch {
             try {
-                eventRepository.createEvent(trimmedTitle, trimmedLocation, start, end, group, category)
+                if (editingEventId != null) {
+                    eventRepository.updateEvent(editingEventId, trimmedTitle, trimmedLocation, start, end, category)
+                } else {
+                    eventRepository.createEvent(trimmedTitle, trimmedLocation, start, end, group, category)
+                }
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false, errorRes = firebaseErrorMessage(e)) }
@@ -165,5 +230,6 @@ class AddEventViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
     companion object {
         const val ARG_GROUP_ID = "groupId"
+        const val ARG_EVENT_ID = "eventId"
     }
 }
