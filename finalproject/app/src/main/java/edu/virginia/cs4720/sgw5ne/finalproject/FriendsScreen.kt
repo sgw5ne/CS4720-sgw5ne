@@ -1,6 +1,7 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,7 @@ fun FriendsScreen(
     uiState: FriendsUiState,
     onBackClick: () -> Unit,
     onFindFriendsClick: () -> Unit,
+    onFriendClick: (UserSummary) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -140,7 +142,11 @@ fun FriendsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                            }
+                            },
+                            modifier = Modifier.clickable(
+                                onClickLabel = stringResource(R.string.user_open_profile),
+                                onClick = { onFriendClick(friend) }
+                            )
                         )
                     }
                 }

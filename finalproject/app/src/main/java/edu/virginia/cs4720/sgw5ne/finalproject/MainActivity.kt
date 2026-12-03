@@ -27,6 +27,10 @@ class MainActivity : ComponentActivity() {
                 val currentTab = TopLevelTab.fromRoute(backStackEntry?.destination?.route)
                 val badgeViewModel: NotificationBadgeViewModel = viewModel()
                 val notificationCount by badgeViewModel.count.collectAsState()
+                val messagesBadgeViewModel: MessagesBadgeViewModel = viewModel()
+                val messageCount by messagesBadgeViewModel.count.collectAsState()
+                // Shares your friend list with your friends (friends of friends on profiles).
+                viewModel<FriendListSyncViewModel>()
                 // Publishes your busy/free times to your groups while the app is open.
                 viewModel<AvailabilitySyncViewModel>()
 
@@ -37,7 +41,8 @@ class MainActivity : ComponentActivity() {
                             AppBottomBar(
                                 currentTab = currentTab,
                                 onTabSelected = { navController.navigateToTab(it) },
-                                notificationCount = notificationCount
+                                notificationCount = notificationCount,
+                                messageCount = messageCount
                             )
                         }
                     }

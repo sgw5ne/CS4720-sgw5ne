@@ -41,7 +41,8 @@ enum class TopLevelTab(
 
 /**
  * Shared bottom navigation bar (home / messages / groups / search / alerts / profile).
- * The Alerts tab shows a badge with [notificationCount] when anything is waiting on you.
+ * The Alerts tab shows a badge with [notificationCount] when anything is waiting on you, and
+ * Messages one with [messageCount] (unread chats plus message requests).
  * Material NavigationBar items are 80dp tall, well above the 48dp touch-target minimum,
  * and always show a text label so meaning never depends on the icon alone.
  */
@@ -50,7 +51,8 @@ fun AppBottomBar(
     currentTab: TopLevelTab,
     onTabSelected: (TopLevelTab) -> Unit,
     modifier: Modifier = Modifier,
-    notificationCount: Int = 0
+    notificationCount: Int = 0,
+    messageCount: Int = 0,
 ) {
     NavigationBar(modifier = modifier) {
         TopLevelTab.entries.forEach { tab ->
@@ -59,13 +61,17 @@ fun AppBottomBar(
                 onClick = { onTabSelected(tab) },
                 // The visible label already names the tab, so the icon is decorative for TalkBack.
                 icon = {
-                    val badgeCount = if (tab == TopLevelTab.NOTIFICATIONS) notificationCount else 0
+                    val badgeCount = when (tab) {
+                        TopLevelTab.NOTIFICATIONS -> notificationCount
+                        TopLevelTab.MESSAGES -> messageCount
+                        else -> 0
+                    }
+                    val badgePlural = if (tab == TopLevelTab.MESSAGES) R.plurals.messages_badge_description
+                    else R.plurals.notifications_badge_description
                     BadgedBox(
                         badge = {
                             if (badgeCount > 0) {
-                                val description = pluralStringResource(
-                                    R.plurals.notifications_badge_description, badgeCount, badgeCount
-                                )
+                                val description = pluralStringResource(badgePlural, badgeCount, badgeCount)
                                 Badge(modifier = Modifier.semantics { contentDescription = description }) {
                                     Text(if (badgeCount > 99) "99+" else badgeCount.toString())
                                 }

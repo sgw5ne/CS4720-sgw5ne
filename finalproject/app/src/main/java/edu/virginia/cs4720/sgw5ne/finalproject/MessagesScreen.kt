@@ -1,71 +1,107 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import edu.virginia.cs4720.sgw5ne.finalproject.data.Conversation
-import edu.virginia.cs4720.sgw5ne.finalproject.ui.theme.FinalprojectTheme
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatKey
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatSummary
+import edu.virginia.cs4720.sgw5ne.finalproject.data.MessageRequest
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
- * Messages: a list of group chats and DMs. Each row shows an avatar, the chat name,
- * the latest message, its time, and an unread-count badge (as in the wireframe).
+ * Messages: every group you're in has a chat here; DMs appear once someone writes. Top right:
+ * Message requests (from people you aren't friends with) and New message (to a friend).
  */
 @Composable
 fun MessagesScreen(
-    conversations: List<Conversation>,
-    onConversationClick: (Conversation) -> Unit,
-    modifier: Modifier = Modifier
+    uiState: MessagesUiState,
+    onChatClick: (ChatKey) -> Unit,
+    onRequestsClick: () -> Unit,
+    onNewMessageTo: (UserSummary) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.tab_messages),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)
-                .semantics { heading() }
-        )
+    var pickingRecipient by rememberSaveable { mutableStateOf(false) }
 
-        if (conversations.isEmpty()) {
-            EmptyMessages(modifier = Modifier.fillMaxSize())
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(conversations, key = { it.id }) { conversation ->
-                    ConversationRow(
-                        conversation = conversation,
-                        onClick = { onConversationClick(conversation) }
-                    )
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.tab_messages),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            IconButton(onClick = onRequestsClick) {
+                val count = uiState.requests.size
+                val description = if (count == 0) stringResource(R.string.messages_requests)
+                else pluralStringResource(R.plurals.messages_requests_description, count, count)
+                BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) {
+                    Icon(Icons.Filled.MailOutline, contentDescription = description)
+                }
+            }
+            IconButton(onClick = { pickingRecipient = true }) {
+                Icon(Icons.Filled.Create, contentDescription = stringResource(R.string.messages_new))
+            }
+        }
+
+        when {
+            uiState.isLoading -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CircularProgressIndicator()
+            }
+            uiState.errorRes != null -> CenteredText(stringResource(uiState.errorRes), isError = true)
+            uiState.chats.isEmpty() -> EmptyMessages(modifier = Modifier.fillMaxSize())
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(uiState.chats, key = { it.key.readKey }) { chat ->
+                    ChatRow(chat, onClick = { onChatClick(chat.key) })
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 88.dp), // lines up with the text, not the avatar
                         color = MaterialTheme.colorScheme.surfaceVariant
@@ -74,97 +110,156 @@ fun MessagesScreen(
             }
         }
     }
+
+    if (pickingRecipient) {
+        NewMessageDialog(
+            friends = uiState.friends,
+            onPick = { pickingRecipient = false; onNewMessageTo(it) },
+            onDismiss = { pickingRecipient = false }
+        )
+    }
 }
 
-/** A full-width tappable row (ListItem is >= 72dp tall, well over the 48dp minimum). */
 @Composable
-private fun ConversationRow(
-    conversation: Conversation,
-    onClick: () -> Unit
-) {
-    val hasUnread = conversation.unreadCount > 0
+private fun ChatRow(chat: ChatSummary, onClick: () -> Unit) {
+    val isGroup = chat.key is ChatKey.Group
+    val title = if (isGroup) chat.title else stringResource(R.string.profile_handle, chat.title)
+    val preview = when {
+        chat.lastMessage == null -> stringResource(R.string.messages_no_messages_yet)
+        chat.awaitingAcceptance -> stringResource(R.string.messages_request_pending)
+        chat.lastFromMe -> stringResource(R.string.messages_preview_you, chat.lastMessage)
+        isGroup && chat.lastSenderName.isNotBlank() ->
+            stringResource(R.string.messages_preview_sender, chat.lastSenderName, chat.lastMessage)
+        else -> chat.lastMessage
+    }
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-        leadingContent = { Avatar(name = conversation.name) },
+        leadingContent = { InitialsAvatar(chat.title) },
         headlineContent = {
-            Text(
-                text = conversation.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         supportingContent = {
             Text(
-                text = conversation.lastMessage,
+                text = preview,
                 style = MaterialTheme.typography.bodyMedium,
                 // Unread chats get bolder preview text so they stand out at a glance.
-                fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (hasUnread) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (chat.unread) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (chat.unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
         trailingContent = {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = conversation.lastMessageTime,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (hasUnread) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (hasUnread) {
-                    val unreadDescription = pluralStringResource(
-                        R.plurals.messages_unread_description,
-                        conversation.unreadCount,
-                        conversation.unreadCount
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                chat.lastMillis?.let {
+                    Text(
+                        text = chatTime(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (chat.unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (chat.unread) {
+                    val description = stringResource(R.string.messages_unread)
                     Badge(
                         containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                        // TalkBack says "3 unread messages" instead of just "3".
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = unreadDescription }
-                    ) {
-                        Text(conversation.unreadCount.toString())
-                    }
+                        modifier = Modifier.semantics { contentDescription = description }
+                    )
                 }
             }
         }
     )
 }
 
-/**
- * Initials in a circle. Decorative: the name is already read next to it,
- * so it's hidden from TalkBack to avoid reading the name twice.
- */
+/** Message requests: people you aren't friends with who wrote to you. Open one to accept or delete it. */
 @Composable
-private fun Avatar(name: String) {
-    val initials = name
-        .removePrefix("@")
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .clearAndSetSemantics { }
-    ) {
+fun MessageRequestsScreen(
+    uiState: MessagesUiState,
+    onBackClick: () -> Unit,
+    onRequestClick: (MessageRequest) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp, start = 4.dp)) {
+            IconButton(onClick = onBackClick) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+            }
+            Text(
+                stringResource(R.string.messages_requests),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
         Text(
-            text = initials,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer
+            stringResource(R.string.messages_requests_explainer),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
         )
+        when {
+            uiState.isLoading -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CircularProgressIndicator()
+            }
+            uiState.requests.isEmpty() -> CenteredText(stringResource(R.string.messages_requests_empty))
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(uiState.requests, key = { it.from.uid }) { request ->
+                    ListItem(
+                        modifier = Modifier.clickable(onClick = { onRequestClick(request) }),
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+                        leadingContent = { InitialsAvatar(request.from.username) },
+                        headlineContent = {
+                            Text(
+                                stringResource(R.string.profile_handle, request.from.username),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        },
+                        supportingContent = {
+                            Text(request.lastMessage, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        },
+                        trailingContent = {
+                            Text(
+                                chatTime(request.lastMillis),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 88.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+            }
+        }
     }
+}
+
+/** "New message": pick one of your friends. */
+@Composable
+private fun NewMessageDialog(
+    friends: List<UserSummary>,
+    onPick: (UserSummary) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.messages_new)) },
+        text = {
+            if (friends.isEmpty()) {
+                Text(stringResource(R.string.messages_new_no_friends))
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    items(friends, key = { it.uid }) { friend ->
+                        ListItem(
+                            leadingContent = { InitialsAvatar(friend.username, size = 40) },
+                            headlineContent = { Text(stringResource(R.string.profile_handle, friend.username)) },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            modifier = Modifier.clickable { onPick(friend) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
 }
 
 @Composable
@@ -186,41 +281,25 @@ private fun EmptyMessages(modifier: Modifier = Modifier) {
     }
 }
 
-// Sample data is for previews only; the real app will load chats from Firestore.
-private val previewConversations = listOf(
-    Conversation("1", "Fun Group 1", "See you at the event!", "15:20", unreadCount = 1),
-    Conversation("2", "Mobile Apps", "The room is confirmed.", "14:05", unreadCount = 3),
-    Conversation("3", "@lcgwilliam", "Thanks for the invite.", "Yesterday"),
-)
-
-@Preview(showBackground = true, showSystemUi = true)
 @Composable
-private fun MessagesScreenPreview() {
-    FinalprojectTheme {
-        Scaffold(
-            bottomBar = { AppBottomBar(currentTab = TopLevelTab.MESSAGES, onTabSelected = {}) }
-        ) { padding ->
-            MessagesScreen(
-                conversations = previewConversations,
-                onConversationClick = {},
-                modifier = Modifier.padding(padding)
-            )
-        }
+private fun CenteredText(text: String, isError: Boolean = false) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(32.dp)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
-@Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun MessagesScreenDarkPreview() {
-    FinalprojectTheme(darkTheme = true) {
-        Scaffold(
-            bottomBar = { AppBottomBar(currentTab = TopLevelTab.MESSAGES, onTabSelected = {}) }
-        ) { padding ->
-            MessagesScreen(
-                conversations = previewConversations,
-                onConversationClick = {},
-                modifier = Modifier.padding(padding)
-            )
-        }
+/** "3:20 PM" today, "Tue" this week, otherwise "Dec 1". */
+fun chatTime(millis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val time = Instant.ofEpochMilli(millis).atZone(zone)
+    val today = LocalDate.now(zone)
+    return when {
+        time.toLocalDate() == today -> time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        time.toLocalDate().isAfter(today.minusDays(7)) -> time.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+        else -> time.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
     }
 }

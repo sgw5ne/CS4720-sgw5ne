@@ -27,6 +27,8 @@ data class FriendRequest(
  *   friendRequests/{fromId}_{toId}: fromId, toId, createdAt
  *   friendships/{smallerUid}_{largerUid}: userIds [smallerUid, largerUid], createdAt
  * Accepting a request creates the friendship and deletes the request in one batch.
+ *   friendLists/{uid}: ids [friend uids], updatedAt. A copy of your friends for your friends
+ *       to see (friends of friends); kept up to date by your own app (FriendListSyncViewModel).
  * Usernames aren't copied onto these documents; they're looked up from `users`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -92,6 +94,29 @@ class FriendRepository(
             .await()
     }
 
+    /**
+     * [uid]'s friends, from the list they share with their friends. Empty if they haven't
+     * shared one yet; fails if you aren't friends with them.
+     */
+    fun observeFriendsOf(uid: String): Flow<List<UserSummary>> = callbackFlow {
+        val registration = db.collection(FRIEND_LISTS).document(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            trySend((snapshot?.get("ids") as? List<*>)?.filterIsInstance<String>().orEmpty())
+        }
+        awaitClose { registration.remove() }
+    }.mapLatest { uids -> withUsernames(uids) }
+
+    /** Shares your friend list with your friends. */
+    suspend fun publishFriendList(friendIds: List<String>) {
+        val me = uid ?: error("Must be signed in")
+        db.collection(FRIEND_LISTS).document(me).set(
+            mapOf("ids" to friendIds.sorted(), "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+    }
+
     /** Declines an incoming request or cancels an outgoing one. */
     suspend fun deleteRequest(request: FriendRequest) {
         requests.document(request.id).delete().await()
@@ -130,6 +155,7 @@ class FriendRepository(
     companion object {
         const val FRIEND_REQUESTS = "friendRequests"
         const val FRIENDSHIPS = "friendships"
+        const val FRIEND_LISTS = "friendLists"
 
         fun requestId(fromId: String, toId: String) = "${fromId}_$toId"
 

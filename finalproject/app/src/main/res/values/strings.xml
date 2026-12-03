@@ -188,7 +188,43 @@
 
     <!-- Messages -->
     <string name="messages_empty_title">No messages yet</string>
-    <string name="messages_empty_body">Chats with your groups will show up here.</string>
+    <string name="messages_empty_body">Join a group to get its group chat, or message a friend with the pencil button.</string>
+    <string name="messages_requests">Message requests</string>
+    <string name="messages_requests_explainer">Messages from people you aren\'t friends with. They won\'t know you\'ve seen one until you accept it.</string>
+    <string name="messages_requests_empty">No message requests.</string>
+    <string name="messages_new">New message</string>
+    <string name="messages_new_no_friends">Add friends to message them here. To message someone else, open their profile and send a message request.</string>
+    <string name="messages_no_messages_yet">No messages yet</string>
+    <string name="messages_request_pending">Message request sent</string>
+    <string name="messages_preview_you">You: %1$s</string>
+    <string name="messages_preview_sender">%1$s: %2$s</string>
+    <string name="messages_unread">Unread</string>
+
+    <!-- Chat -->
+    <string name="chat_hint">Message</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_not_sent">Message not sent. Try again.</string>
+    <string name="chat_too_long">Messages can be up to 1000 characters.</string>
+    <string name="chat_open_group">Open group</string>
+    <string name="chat_open_profile">Open profile</string>
+    <string name="chat_empty_group">No messages yet. Say hi to the group!</string>
+    <string name="chat_empty_direct">No messages yet.</string>
+    <string name="chat_banner_new_request">You and @%1$s aren\'t friends, so your first message will be sent as a message request.</string>
+    <string name="chat_banner_request_sent">Message request sent. @%1$s will see your messages once they accept.</string>
+    <string name="chat_banner_request_received">@%1$s wants to message you. Accept to reply, or delete the request.</string>
+    <string name="chat_request_accept">Accept</string>
+    <string name="chat_request_delete">Delete</string>
+
+    <!-- Other people\'s profiles -->
+    <string name="user_missing">This account no longer exists.</string>
+    <string name="user_open_profile">Open profile</string>
+    <string name="user_accept_friend">Accept friend request</string>
+    <string name="user_message">Message</string>
+    <string name="user_message_request_note">You aren\'t friends yet, so your first message goes to their message requests.</string>
+    <string name="user_shared_groups">Groups you\'re both in</string>
+    <string name="user_their_friends">Their friends</string>
+    <string name="user_no_friends_shown">Their friends will show here once they\'ve opened the app.</string>
 
     <!-- Groups -->
     <string name="groups_new_group">New group</string>
@@ -209,6 +245,7 @@
     <string name="group_events_upcoming">Upcoming</string>
     <string name="group_events_past">Past</string>
     <string name="group_see_availability">See when everyone\'s free</string>
+    <string name="group_chat">Group chat</string>
     <string name="group_no_past_events">No past events yet. Events move here the day after they happen, photos and videos included.</string>
     <string name="group_no_events">No events planned yet. Tap New event to add one.</string>
     <string name="group_missing">This group doesn\'t exist anymore.</string>
@@ -318,6 +355,14 @@
         <item quantity="one">%d member hasn\'t shared availability, so they aren\'t counted.</item>
         <item quantity="other">%d members haven\'t shared availability, so they aren\'t counted.</item>
     </plurals>
+    <plurals name="messages_badge_description">
+        <item quantity="one">%d unread chat or request</item>
+        <item quantity="other">%d unread chats or requests</item>
+    </plurals>
+    <plurals name="messages_requests_description">
+        <item quantity="one">Message requests, %d waiting</item>
+        <item quantity="other">Message requests, %d waiting</item>
+    </plurals>
     <plurals name="profile_friend_count">
         <item quantity="one">%d friend</item>
         <item quantity="other">%d friends</item>
@@ -329,9 +374,5 @@
     <plurals name="notifications_badge_description">
         <item quantity="one">%d new notification</item>
         <item quantity="other">%d new notifications</item>
-    </plurals>
-    <plurals name="messages_unread_description">
-        <item quantity="one">%d unread message</item>
-        <item quantity="other">%d unread messages</item>
     </plurals>
 </resources>

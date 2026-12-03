@@ -1,6 +1,7 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,8 @@ fun SearchScreen(
     onDeclineRequest: (FriendRequest) -> Unit,
     onCancelRequest: (FriendRequest) -> Unit,
     onActionErrorShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onUserClick: (UserSummary) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = uiState.actionErrorRes?.let { stringResource(it) }
@@ -132,7 +134,7 @@ fun SearchScreen(
                 ) {
                     if (hasQuery) {
                         items(uiState.results, key = { "result-${it.uid}" }) { user ->
-                            PersonRow(user) {
+                            PersonRow(user, onClick = { onUserClick(user) }) {
                                 ConnectionAction(
                                     connection = uiState.connectionWith(user.uid),
                                     enabled = uiState.busyUid == null,
@@ -143,7 +145,7 @@ fun SearchScreen(
                             }
                         }
                     } else {
-                        connections(uiState, onAcceptRequest, onDeclineRequest, onCancelRequest)
+                        connections(uiState, onAcceptRequest, onDeclineRequest, onCancelRequest, onUserClick)
                     }
                 }
             }
@@ -157,12 +159,13 @@ private fun LazyListScope.connections(
     onAcceptRequest: (UserSummary) -> Unit,
     onDeclineRequest: (FriendRequest) -> Unit,
     onCancelRequest: (FriendRequest) -> Unit,
+    onUserClick: (UserSummary) -> Unit,
 ) {
     val enabled = uiState.busyUid == null
     if (uiState.incomingRequests.isNotEmpty()) {
         item(key = "incoming-header") { SectionHeader(R.string.search_friend_requests) }
         items(uiState.incomingRequests, key = { "incoming-${it.id}" }) { request ->
-            PersonRow(request.user) {
+            PersonRow(request.user, onClick = { onUserClick(request.user) }) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { onDeclineRequest(request) }, enabled = enabled) {
                         Text(stringResource(R.string.search_decline))
@@ -177,7 +180,7 @@ private fun LazyListScope.connections(
     if (uiState.outgoingRequests.isNotEmpty()) {
         item(key = "outgoing-header") { SectionHeader(R.string.search_sent_requests) }
         items(uiState.outgoingRequests, key = { "outgoing-${it.id}" }) { request ->
-            PersonRow(request.user) {
+            PersonRow(request.user, onClick = { onUserClick(request.user) }) {
                 TextButton(onClick = { onCancelRequest(request) }, enabled = enabled) {
                     LoadingButtonContent(uiState.busyUid == request.user.uid, stringResource(R.string.search_cancel_request))
                 }
@@ -187,7 +190,7 @@ private fun LazyListScope.connections(
     if (uiState.friends.isNotEmpty()) {
         item(key = "friends-header") { SectionHeader(R.string.search_your_friends) }
         items(uiState.friends, key = { "friend-${it.uid}" }) { friend ->
-            PersonRow(friend, action = null)
+            PersonRow(friend, onClick = { onUserClick(friend) }, action = null)
         }
     }
 }
@@ -223,7 +226,7 @@ private fun StatusLabel(@StringRes textRes: Int) {
 }
 
 @Composable
-private fun PersonRow(user: UserSummary, action: (@Composable () -> Unit)?) {
+private fun PersonRow(user: UserSummary, onClick: () -> Unit, action: (@Composable () -> Unit)?) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.large,
@@ -239,7 +242,8 @@ private fun PersonRow(user: UserSummary, action: (@Composable () -> Unit)?) {
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            trailingContent = action
+            trailingContent = action,
+            modifier = Modifier.clickable(onClickLabel = stringResource(R.string.user_open_profile), onClick = onClick)
         )
     }
 }

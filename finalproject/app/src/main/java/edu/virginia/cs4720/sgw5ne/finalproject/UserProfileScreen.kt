@@ -1,0 +1,212 @@
+package edu.virginia.cs4720.sgw5ne.finalproject
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import edu.virginia.cs4720.sgw5ne.finalproject.data.UserSummary
+
+/**
+ * Someone's profile: their name, friend status (add / accept), a Message button (a message
+ * request if you aren't friends), groups you share, and, once you're friends, their friends.
+ */
+@Composable
+fun UserProfileScreen(
+    uiState: UserProfileUiState,
+    onBackClick: () -> Unit,
+    onAddFriendClick: () -> Unit,
+    onAcceptFriendClick: () -> Unit,
+    onMessageClick: () -> Unit,
+    onGroupClick: (String) -> Unit,
+    onUserClick: (UserSummary) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize()
+    ) {
+        item(key = "back") {
+            IconButton(onClick = onBackClick, modifier = Modifier.padding(top = 16.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+            }
+        }
+
+        when {
+            uiState.isLoading -> item(key = "loading") {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(48.dp)) {
+                    CircularProgressIndicator()
+                }
+            }
+            uiState.isMissing -> item(key = "missing") {
+                Text(
+                    stringResource(R.string.user_missing),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp)
+                )
+            }
+            else -> {
+                item(key = "header") {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        InitialsAvatar(uiState.username, size = 80)
+                        Text(
+                            text = stringResource(R.string.profile_handle, uiState.username),
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        if (uiState.connection == Connection.FRIENDS) {
+                            Text(
+                                stringResource(R.string.search_friends),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                if (!uiState.isMe) item(key = "actions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val buttonModifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            when (uiState.connection) {
+                                Connection.NONE -> OutlinedButton(
+                                    onClick = onAddFriendClick, enabled = !uiState.isWorking, modifier = buttonModifier
+                                ) { LoadingButtonContent(uiState.isWorking, stringResource(R.string.search_add_friend)) }
+                                Connection.REQUEST_RECEIVED -> Button(
+                                    onClick = onAcceptFriendClick, enabled = !uiState.isWorking, modifier = buttonModifier
+                                ) { LoadingButtonContent(uiState.isWorking, stringResource(R.string.user_accept_friend)) }
+                                Connection.REQUEST_SENT -> OutlinedButton(
+                                    onClick = {}, enabled = false, modifier = buttonModifier
+                                ) { Text(stringResource(R.string.search_requested)) }
+                                Connection.FRIENDS -> Unit
+                            }
+                            Button(onClick = onMessageClick, modifier = buttonModifier) {
+                                Text(stringResource(R.string.user_message))
+                            }
+                        }
+                        if (uiState.connection != Connection.FRIENDS) {
+                            Text(
+                                stringResource(R.string.user_message_request_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        uiState.errorRes?.let {
+                            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+
+                if (uiState.sharedGroups.isNotEmpty()) {
+                    item(key = "groups-header") { Header(R.string.user_shared_groups) }
+                    items(uiState.sharedGroups, key = { "group-${it.id}" }) { group ->
+                        LinkRow(text = group.name, onClick = { onGroupClick(group.id) })
+                    }
+                }
+
+                if (uiState.connection == Connection.FRIENDS) {
+                    item(key = "friends-header") { Header(R.string.user_their_friends) }
+                    if (uiState.theirFriends.isEmpty()) {
+                        item(key = "friends-empty") {
+                            Text(
+                                stringResource(R.string.user_no_friends_shown),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
+                    }
+                    items(uiState.theirFriends, key = { "friend-${it.uid}" }) { friend ->
+                        LinkRow(
+                            text = stringResource(R.string.profile_handle, friend.username),
+                            onClick = { onUserClick(friend) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(textRes: Int) {
+    Text(
+        stringResource(textRes),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, start = 8.dp).semantics { heading() }
+    )
+}
+
+@Composable
+private fun LinkRow(text: String, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            headlineContent = { Text(text, style = MaterialTheme.typography.titleMedium) },
+            modifier = Modifier.clickable(onClick = onClick)
+        )
+    }
+}
+
+/** Initials in a circle; decorative, since the name is always shown beside it. */
+@Composable
+fun InitialsAvatar(name: String, size: Int = 48, modifier: Modifier = Modifier) {
+    val initials = name.removePrefix("@").split(" ", ".", "_").filter { it.isNotBlank() }.take(2)
+        .joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .clearAndSetSemantics { }
+    ) {
+        Text(
+            initials,
+            style = if (size >= 64) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer
+        )
+    }
+}

@@ -33,7 +33,13 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isUser(uid);
 
-      // TODO: users/{uid}/notifications
+      // When you last read each chat (for unread markers). Private.
+      match /chatReads/{chatKey} {
+        allow read, delete: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
 
       // Calendar categories: only you see and edit your own. Their sharing settings are
       // copied onto your events (see events) and into groups/{id}/sharedEvents.
@@ -97,7 +103,11 @@ service cloud.firestore {
     }
 
     match /friendships/{friendshipId} {
-      allow read, delete: if signedIn() && request.auth.uid in resource.data.userIds;
+      // Reading by id (yours + theirs) works even when there's no friendship yet: the app checks
+      // that way before starting a direct chat.
+      allow read: if signedIn()
+        && (request.auth.uid in friendshipId.split('_') || request.auth.uid in resource.data.userIds);
+      allow delete: if signedIn() && request.auth.uid in resource.data.userIds;
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['userIds', 'createdAt'])
@@ -109,6 +119,95 @@ service cloud.firestore {
         && (exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.userIds[0] + '_' + request.auth.uid))
           || exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.userIds[1] + '_' + request.auth.uid)))
         && request.resource.data.createdAt == request.time;
+    }
+
+    // ---------- friendLists/{uid} ----------
+    // Your friends' uids, shared with your friends so they can see friends of friends.
+    // Written only by you (your app keeps it in step with your friendships).
+    match /friendLists/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || areFriends(request.auth.uid, uid));
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['ids', 'updatedAt'])
+        && request.resource.data.ids is list
+        && request.resource.data.ids.size() <= 5000
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isUser(uid);
+    }
+
+    // ---------- directChats/{smallerUid}_{largerUid} ----------
+    // Direct messages between two people. The first message creates the chat: "active" if
+    // they're friends, otherwise "requested" (a message request). Until the other person accepts,
+    // only the person who started it can write; the other can accept or delete it.
+    //   read = the two people. create = one of them, as the requester.
+    //   update = a new message's preview (sender only, per the rule above), or accepting.
+    //   delete = either of them, only while it's still a request.
+    function validChatPreview(data) {
+      return data.lastMessage is string
+        && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 200
+        && data.lastSenderId == request.auth.uid
+        && data.lastAt == request.time;
+    }
+
+    match /directChats/{chatId} {
+      allow read: if signedIn()
+        && (request.auth.uid in chatId.split('_') || request.auth.uid in resource.data.userIds);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['userIds', 'status', 'requesterId', 'createdAt', 'lastMessage', 'lastSenderId', 'lastAt'])
+        && request.resource.data.userIds is list
+        && request.resource.data.userIds.size() == 2
+        && request.resource.data.userIds[0] < request.resource.data.userIds[1]
+        && chatId == request.resource.data.userIds[0] + '_' + request.resource.data.userIds[1]
+        && request.auth.uid in request.resource.data.userIds
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.userIds[0]))
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.userIds[1]))
+        && request.resource.data.requesterId == request.auth.uid
+        && (request.resource.data.status == 'requested'
+          || (request.resource.data.status == 'active'
+            && areFriends(request.resource.data.userIds[0], request.resource.data.userIds[1])))
+        && validChatPreview(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn() && request.auth.uid in resource.data.userIds && (
+        // A new message (its preview).
+        (changedOnly(['lastMessage', 'lastSenderId', 'lastAt'])
+          && validChatPreview(request.resource.data)
+          && (resource.data.status == 'active' || resource.data.requesterId == request.auth.uid))
+        // Accepting a request sent to you.
+        || (resource.data.status == 'requested'
+          && resource.data.requesterId != request.auth.uid
+          && changedOnly(['status'])
+          && request.resource.data.status == 'active')
+      );
+
+      allow delete: if signedIn()
+        && request.auth.uid in resource.data.userIds
+        && resource.data.status == 'requested';
+
+      match /messages/{messageId} {
+        function chatPath() {
+          return /databases/$(database)/documents/directChats/$(chatId);
+        }
+
+        allow read: if signedIn() && request.auth.uid in chatId.split('_');
+
+        // getAfter: the first message is written in the same batch that creates the chat.
+        allow create: if signedIn()
+          && request.auth.uid in chatId.split('_')
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time
+          && (getAfter(chatPath()).data.status == 'active'
+            || getAfter(chatPath()).data.requesterId == request.auth.uid);
+
+        // Only to clear out a request that's being deleted.
+        allow delete: if signedIn()
+          && request.auth.uid in chatId.split('_')
+          && get(chatPath()).data.status == 'requested';
+      }
     }
 
     // ---------- groups/{groupId} ----------
@@ -171,7 +270,18 @@ service cloud.firestore {
 
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
 
-      // TODO: groups/{groupId}/messages
+      // ---------- groups/{groupId}/messages/{messageId} ----------
+      // The group chat: every member reads and writes; messages can't be edited.
+      match /messages/{messageId} {
+        allow read: if signedIn() && isGroupMember(groupId);
+        allow create: if signedIn()
+          && isGroupMember(groupId)
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time;
+      }
 
       // Copies of members' personal events shared with this group through a category.
       // read = group members. write = the event's owner, while a member, and only for an

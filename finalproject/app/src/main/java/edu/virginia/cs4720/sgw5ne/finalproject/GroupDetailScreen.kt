@@ -1,6 +1,7 @@
 package edu.virginia.cs4720.sgw5ne.finalproject
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,8 @@ fun GroupDetailScreen(
     onNewEventClick: () -> Unit,
     onEventClick: (Event) -> Unit,
     onAvailabilityClick: () -> Unit,
+    onChatClick: () -> Unit,
+    onMemberClick: (String) -> Unit,
     onInviteFriendsClick: () -> Unit,
     onInviteFriend: (UserSummary) -> Unit,
     onDismissInviteDialog: () -> Unit,
@@ -141,6 +145,11 @@ fun GroupDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
+                if (group != null) {
+                    IconButton(onClick = onChatClick) {
+                        Icon(Icons.Filled.Email, contentDescription = stringResource(R.string.group_chat))
+                    }
+                }
                 if (group != null && uiState.isAdmin) {
                     IconButton(onClick = onSettingsClick) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.group_settings))
@@ -169,6 +178,7 @@ fun GroupDetailScreen(
                     group = group,
                     onEventClick = onEventClick,
                     onAvailabilityClick = onAvailabilityClick,
+                    onMemberClick = onMemberClick,
                     onInviteFriendsClick = onInviteFriendsClick
                 )
             }
@@ -338,6 +348,7 @@ private fun GroupContent(
     group: Group,
     onEventClick: (Event) -> Unit,
     onAvailabilityClick: () -> Unit,
+    onMemberClick: (String) -> Unit,
     onInviteFriendsClick: () -> Unit
 ) {
     var showPast by rememberSaveable { mutableStateOf(false) }
@@ -422,7 +433,10 @@ private fun GroupContent(
                 Column {
                     uiState.members.forEachIndexed { index, member ->
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.background)
-                        MemberRow(member)
+                        MemberRow(
+                            member,
+                            onClick = if (member.uid == uiState.myUid) null else ({ onMemberClick(member.uid) })
+                        )
                     }
                 }
             }
@@ -431,8 +445,10 @@ private fun GroupContent(
 }
 
 @Composable
-private fun MemberRow(member: GroupMember) {
+private fun MemberRow(member: GroupMember, onClick: (() -> Unit)?) {
     ListItem(
+        modifier = if (onClick == null) Modifier
+        else Modifier.clickable(onClickLabel = stringResource(R.string.user_open_profile), onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         headlineContent = {
             Text(
@@ -499,6 +515,8 @@ private fun GroupDetailScreenPreview() {
                 onNewEventClick = {},
                 onEventClick = {},
                 onAvailabilityClick = {},
+                onChatClick = {},
+                onMemberClick = {},
                 onInviteFriendsClick = {},
                 onInviteFriend = {},
                 onDismissInviteDialog = {},

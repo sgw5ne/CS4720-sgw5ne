@@ -13,6 +13,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import edu.virginia.cs4720.sgw5ne.finalproject.data.AuthRepository
+import edu.virginia.cs4720.sgw5ne.finalproject.data.ChatKey
 
 /** Route names for every screen in the app. */
 object Routes {
@@ -36,12 +37,20 @@ object Routes {
     const val CALENDAR = "calendar"
     const val CATEGORIES = "categories"
     const val AVAILABILITY = "availability"
+    const val USER = "user/{${UserProfileViewModel.ARG_UID}}"
+    const val CHAT = "chat/{${ChatViewModel.ARG_KIND}}/{${ChatViewModel.ARG_ID}}"
+    const val MESSAGE_REQUESTS = "message_requests"
     const val GROUP_AVAILABILITY = "group/{${GroupDetailViewModel.ARG_GROUP_ID}}/availability"
     const val ADD_EVENT = "add_event?${AddEventViewModel.ARG_GROUP_ID}={${AddEventViewModel.ARG_GROUP_ID}}"
 
     fun group(groupId: String) = "group/$groupId"
     fun event(eventId: String) = "event/$eventId"
     fun groupAvailability(groupId: String) = "group/$groupId/availability"
+    fun user(uid: String) = "user/$uid"
+    fun chat(key: ChatKey) = when (key) {
+        is ChatKey.Group -> "chat/${ChatViewModel.KIND_GROUP}/${key.groupId}"
+        is ChatKey.Direct -> "chat/${ChatViewModel.KIND_DIRECT}/${key.otherUid}"
+    }
     /** [groupId] preselects that group in the form; null = personal event. */
     fun addEvent(groupId: String? = null) =
         if (groupId == null) "add_event" else "add_event?${AddEventViewModel.ARG_GROUP_ID}=$groupId"
@@ -188,7 +197,8 @@ fun AppNavHost(
             FriendsScreen(
                 uiState = uiState,
                 onBackClick = { navController.popBackStack() },
-                onFindFriendsClick = { navController.navigateToTab(TopLevelTab.SEARCH) }
+                onFindFriendsClick = { navController.navigateToTab(TopLevelTab.SEARCH) },
+                onFriendClick = { navController.navigate(Routes.user(it.uid)) }
             )
         }
 
@@ -250,9 +260,59 @@ fun AppNavHost(
         }
 
         composable(Routes.MESSAGES) {
+            val viewModel: MessagesViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
             MessagesScreen(
-                conversations = emptyList(), // TODO: load from Firestore
-                onConversationClick = { /* TODO: open chat thread */ }
+                uiState = uiState,
+                onChatClick = { navController.navigate(Routes.chat(it)) },
+                onRequestsClick = { navController.navigate(Routes.MESSAGE_REQUESTS) },
+                onNewMessageTo = { navController.navigate(Routes.chat(ChatKey.Direct(it.uid))) }
+            )
+        }
+
+        composable(Routes.MESSAGE_REQUESTS) {
+            val viewModel: MessagesViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            MessageRequestsScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onRequestClick = { navController.navigate(Routes.chat(ChatKey.Direct(it.from.uid))) }
+            )
+        }
+
+        composable(Routes.CHAT) {
+            val viewModel: ChatViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.isClosed) {
+                if (uiState.isClosed) navController.popBackStack()
+            }
+            ChatScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onTitleClick = {
+                    when (val key = viewModel.key) {
+                        is ChatKey.Group -> navController.navigate(Routes.group(key.groupId))
+                        is ChatKey.Direct -> navController.navigate(Routes.user(key.otherUid))
+                    }
+                },
+                onSend = viewModel::send,
+                onAcceptRequest = viewModel::acceptRequest,
+                onDeleteRequest = viewModel::deleteRequest,
+                onMessageShown = viewModel::messageShown
+            )
+        }
+
+        composable(Routes.USER) {
+            val viewModel: UserProfileViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsState()
+            UserProfileScreen(
+                uiState = uiState,
+                onBackClick = { navController.popBackStack() },
+                onAddFriendClick = viewModel::addFriend,
+                onAcceptFriendClick = viewModel::acceptFriend,
+                onMessageClick = { navController.navigate(Routes.chat(ChatKey.Direct(uiState.uid))) },
+                onGroupClick = { navController.navigate(Routes.group(it)) },
+                onUserClick = { navController.navigate(Routes.user(it.uid)) }
             )
         }
 
@@ -281,7 +341,8 @@ fun AppNavHost(
                 onAcceptRequest = viewModel::acceptRequestFrom,
                 onDeclineRequest = viewModel::declineRequest,
                 onCancelRequest = viewModel::cancelRequest,
-                onActionErrorShown = viewModel::onActionErrorShown
+                onActionErrorShown = viewModel::onActionErrorShown,
+                onUserClick = { navController.navigate(Routes.user(it.uid)) }
             )
         }
 
@@ -294,6 +355,8 @@ fun AppNavHost(
                 onNewEventClick = { navController.navigate(Routes.addEvent(viewModel.groupId)) },
                 onEventClick = { navController.navigate(Routes.event(it.id)) },
                 onAvailabilityClick = { navController.navigate(Routes.groupAvailability(viewModel.groupId)) },
+                onChatClick = { navController.navigate(Routes.chat(ChatKey.Group(viewModel.groupId))) },
+                onMemberClick = { navController.navigate(Routes.user(it)) },
                 onInviteFriendsClick = viewModel::openInviteDialog,
                 onInviteFriend = viewModel::inviteFriend,
                 onDismissInviteDialog = viewModel::dismissInviteDialog,
