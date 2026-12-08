@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 class CreateActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { YourTheme {
+        setContent { BucketListTheme {
             CreateScreen(onDone = { finish() })
         }}
     }
