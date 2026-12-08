@@ -30,9 +30,9 @@ availability, and the chat in one place.
 
 ## Team
 
-| Member      | Role                                                                          |
-| ----------- | ----------------------------------------------------------------------------- |
-| William Lee | Solo project: design, Android app, Firebase backend, testing [edit as needed] |
+| Member      | Role                                                         |
+| ----------- | ------------------------------------------------------------ |
+| William Lee | Solo project: design, Android app, Firebase backend, testing |
 
 ## Milestones
 
@@ -79,11 +79,11 @@ security rules), DataStore, and CameraX.
 
 ## Screenshots
 
-| | | |
-|:---:|:---:|:---:|
-| ![Your groups](images/groups.png){: width="240" } | ![A group's page](images/group.png){: width="240" } | ![When's everyone free?](images/availability.png){: width="240" } |
-| **Groups** | **Group page** | **When's everyone free?** |
-| ![Adding an event with suggested times](images/addevent.png){: width="240" } | ![Messages](images/messages.png){: width="240" } | ![Group chat with a voice note and photo](images/chat.png){: width="240" } |
-| **Add event (suggested times)** | **Messages** | **Chat: text, voice notes, photos** |
-| ![Profile](images/profile.png){: width="240" } | | |
-| **Profile** | | |
+|                                                                              |                                                     |                                                                            |
+| :--------------------------------------------------------------------------: | :-------------------------------------------------: | :------------------------------------------------------------------------: |
+|              ![Your groups](images/groups.png){: width="240" }               | ![A group's page](images/group.png){: width="240" } |     ![When's everyone free?](images/availability.png){: width="240" }      |
+|                                  **Groups**                                  |                   **Group page**                    |                         **When's everyone free?**                          |
+| ![Adding an event with suggested times](images/addevent.png){: width="240" } |  ![Messages](images/messages.png){: width="240" }   | ![Group chat with a voice note and photo](images/chat.png){: width="240" } |
+|                       **Add event (suggested times)**                        |                    **Messages**                     |                    **Chat: text, voice notes, photos**                     |
+|                ![Profile](images/profile.png){: width="240" }                |                                                     |                                                                            |
+|                                 **Profile**                                  |                                                     |                                                                            |
