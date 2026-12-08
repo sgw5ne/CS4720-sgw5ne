@@ -37,11 +37,43 @@ actually go to use step counting, explains why in one sentence, and still works 
 
 Homework 3 AI Usage: AI was primarily used with implementing the database and helping with debugging code as well as figuring out the workflow necessary for the app. All AI generated code was hand reviewed as it was written in, with written test cases made for this homework to ensure functionality.
 
-# Final Project
-The final project is in the folder labeled "finalproject".
+# Final Project - HoosFree
 
-## Firebase setup
-`finalproject/app/google-services.json` is not committed because it contains the Firebase project's API key.
-To build the app, download it from the Firebase console (Project settings → Your apps → Android app
-`edu.virginia.cs4720.sgw5ne.finalproject` → google-services.json) and place it in `finalproject/app/`.
-The Firestore security rules are in `finalproject/firestore.rules`.
+HoosFree is an Android app for planning things with friends. You make invite-only groups, schedule group events for all members in a group, or personal events for yourself, see when everyone is free, and chat — all synced live through Firebase.
+
+## Features
+
+- **Accounts:** sign up and log in with email/password or Google; unique usernames; password reset; edit profile and profile photo; delete account.
+- **Home:** upcoming events from your groups and personal schedule, plus pending approvals.
+- **Groups:** create invite-only groups, invite friends, approve invites (optional admin approval), promote/remove admins, transfer ownership, rename, leave, delete.
+- **Events:** create group or personal events with date/time pickers, join/leave, request to join, add photos to an event, categories, calendar view.
+- **Availability:** add busy blocks, see a group's combined availability and suggested times.
+- **Friends & search:** search users by username, send/accept friend requests, view profiles.
+- **Messages:** group chats and direct messages with text, photos, and voice notes; unread indicators.
+- **Alerts:** group invites, invites to approve, and incoming friend requests.
+- **Settings:** theme, first day of the week, and which events Home shows.
+- **Offline-friendly:** changes save on the device right away and sync when the connection returns; live screens reconnect on their own after a network drop.
+- **Camera:** used directly in-app in event and chat photos
+- **In app messaging:** group chats and DMs
+- **Microphone:** audio recording (voice notes in chat)
+- **DataStore Settings:** theme, week start, home events
+- **Google sign-in:** present
+
+## Firestore data
+
+| Collection | Contents |
+|---|---|
+| `users/{uid}` | Profile (username, etc.); subcollections `blocks` (availability), `categories`, `chatReads` |
+| `usernames/{name}` | Username claims, so names stay unique |
+| `profilePhotos/{uid}` | Profile pictures |
+| `groups/{groupId}` | Name, owner, admins, members, settings; subcollections `messages`, `messagePhotos`, `messageAudio`, `availability`, `sharedEvents` |
+| `groupInvites/{inviteId}` | Pending invites and their approval status |
+| `events/{eventId}` | Event details and member list; subcollections `media`, `mediaPhotos` |
+| `friendRequests`, `friendships`, `friendLists` | Friend system |
+| `directChats/{chatId}` | DMs; subcollections `messages`, `messagePhotos`, `messageAudio` |
+
+Security rules (`finalproject/firestore.rules`) only let group members read a group and its chat, only admins manage a group, only the owner delete it, and only you edit your own profile, availability, and messages.
+
+## AI usage
+
+AI (Claude Code) was used throughout the final project: laying out the screens from my wireframes, setting up Firebase Auth and Firestore, writing the Firestore security rules and testing them in the Firebase emulator, and debugging (for example, permission errors from unpublished rules and requests hanging after the app was open for a long time). I directed the features and design, reviewed the generated code, and tested everything on the emulator as I went to ensure that features were being implemented correctly and good coding practices were being followed.
