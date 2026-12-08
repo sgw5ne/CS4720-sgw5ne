@@ -6,7 +6,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -26,12 +25,12 @@ class GroupRepository(
      * Live list of groups the current user belongs to. Emits again whenever any of
      * them change in Firestore (including changes made by other users).
      */
-    fun observeMyGroups(): Flow<List<Group>> = callbackFlow {
+    fun observeMyGroups(): Flow<List<Group>> = firestoreFlow {
         val uid = auth.currentUser?.uid
         if (uid == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = groups
             .whereArrayContains("memberIds", uid)
@@ -50,7 +49,7 @@ class GroupRepository(
     }
 
     /** One group, live. Emits null if it doesn't exist (or was deleted). */
-    fun observeGroup(groupId: String): Flow<Group?> = callbackFlow {
+    fun observeGroup(groupId: String): Flow<Group?> = firestoreFlow {
         val registration = groups.document(groupId).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -68,7 +67,9 @@ class GroupRepository(
      */
     suspend fun createGroup(name: String): String {
         val uid = auth.currentUser?.uid ?: error("Must be signed in to create a group")
-        val doc = groups.add(
+        // The id is made on the device, so it's known even before the server confirms the write.
+        val doc = groups.document()
+        doc.set(
             mapOf(
                 "name" to name,
                 "nameLower" to name.lowercase(),
@@ -78,13 +79,13 @@ class GroupRepository(
                 "memberIds" to listOf(uid),
                 "createdAt" to FieldValue.serverTimestamp(),
             )
-        ).await()
+        ).awaitWrite()
         return doc.id
     }
 
     /** Admins only: whether invites from non-admin members need an admin's approval. */
     suspend fun setRequireAdminApproval(groupId: String, required: Boolean) {
-        groups.document(groupId).update("requireAdminApproval", required).await()
+        groups.document(groupId).update("requireAdminApproval", required).awaitWrite()
     }
 
     /**
@@ -92,11 +93,11 @@ class GroupRepository(
      * invites (the group first, so the rules can check the copies against the new name).
      */
     suspend fun rename(groupId: String, name: String) {
-        groups.document(groupId).update(mapOf("name" to name, "nameLower" to name.lowercase())).await()
+        groups.document(groupId).update(mapOf("name" to name, "nameLower" to name.lowercase())).awaitWrite()
         val copies = db.collection(EventRepository.EVENTS).whereEqualTo("groupId", groupId).get().await().documents +
             db.collection(GroupInviteRepository.GROUP_INVITES).whereEqualTo("groupId", groupId).get().await().documents
         copies.filter { it.getString("groupName") != name }.chunked(450).forEach { chunk ->
-            db.batch().apply { chunk.forEach { update(it.reference, "groupName", name) } }.commit().await()
+            db.batch().apply { chunk.forEach { update(it.reference, "groupName", name) } }.commit().awaitWrite()
         }
     }
 
@@ -105,28 +106,28 @@ class GroupRepository(
         val uid = auth.currentUser?.uid ?: error("Must be signed in")
         groups.document(groupId).update(
             mapOf("memberIds" to FieldValue.arrayRemove(uid), "adminIds" to FieldValue.arrayRemove(uid))
-        ).await()
+        ).awaitWrite()
     }
 
     /** Admins: removes [uid] from the group (only the owner can remove another admin). */
     suspend fun removeMember(groupId: String, uid: String) {
         groups.document(groupId).update(
             mapOf("memberIds" to FieldValue.arrayRemove(uid), "adminIds" to FieldValue.arrayRemove(uid))
-        ).await()
+        ).awaitWrite()
     }
 
     /** Admins make a member an admin; only the owner takes it away. */
     suspend fun setAdmin(groupId: String, uid: String, admin: Boolean) {
         groups.document(groupId).update(
             "adminIds", if (admin) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
-        ).await()
+        ).awaitWrite()
     }
 
     /** Owner: hands the group to another member, who also becomes an admin. You stay an admin. */
     suspend fun transferOwnership(groupId: String, newOwnerId: String) {
         groups.document(groupId).update(
             mapOf("ownerId" to newOwnerId, "adminIds" to FieldValue.arrayUnion(newOwnerId))
-        ).await()
+        ).awaitWrite()
     }
 
     /**
@@ -146,9 +147,9 @@ class GroupRepository(
             AvailabilityRepository.AVAILABILITY, EventRepository.SHARED_EVENTS
         ).flatMap { group.collection(it).get().await().documents }
         (invites + inside).map { it.reference }.chunked(450).forEach { chunk ->
-            db.batch().apply { chunk.forEach { delete(it) } }.commit().await()
+            db.batch().apply { chunk.forEach { delete(it) } }.commit().awaitWrite()
         }
-        group.delete().await()
+        group.delete().awaitWrite()
     }
 
     private fun DocumentSnapshot.toGroup(): Group? {

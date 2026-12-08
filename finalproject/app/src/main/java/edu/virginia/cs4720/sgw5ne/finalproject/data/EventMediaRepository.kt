@@ -10,7 +10,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.tasks.await
 
@@ -55,7 +54,7 @@ class EventMediaRepository(
      * organizes the event, so they may remove anything on it.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observeMedia(eventId: String, canDeleteAll: Boolean): Flow<List<EventMedia>> = callbackFlow {
+    fun observeMedia(eventId: String, canDeleteAll: Boolean): Flow<List<EventMedia>> = firestoreFlow {
         val registration = mediaCollection(eventId).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -112,7 +111,7 @@ class EventMediaRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                 )
             )
-        }.commit().await()
+        }.commit().awaitWrite()
         onProgress(1f)
     }
 
@@ -121,7 +120,7 @@ class EventMediaRepository(
         db.batch().apply {
             delete(mediaCollection(eventId).document(media.id))
             delete(photoCollection(eventId).document(media.id))
-        }.commit().await()
+        }.commit().awaitWrite()
     }
 
     /**
@@ -141,7 +140,7 @@ class EventMediaRepository(
                     delete(it.reference)
                     delete(photoCollection(eventId).document(it.id))
                 }
-            }.commit().await()
+            }.commit().awaitWrite()
         }
     }
 

@@ -8,7 +8,6 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.tasks.await
 
@@ -77,7 +76,7 @@ class FriendRepository(
                 "toId" to to.uid,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
-        ).await()
+        ).awaitWrite()
     }
 
     /** Becomes friends with whoever sent [request], and removes the request: both or neither. */
@@ -91,14 +90,14 @@ class FriendRepository(
             )
             .delete(requests.document(request.id))
             .commit()
-            .await()
+            .awaitWrite()
     }
 
     /**
      * [uid]'s friends, from the list they share with their friends. Empty if they haven't
      * shared one yet; fails if you aren't friends with them.
      */
-    fun observeFriendsOf(uid: String): Flow<List<UserSummary>> = callbackFlow {
+    fun observeFriendsOf(uid: String): Flow<List<UserSummary>> = firestoreFlow {
         val registration = db.collection(FRIEND_LISTS).document(uid).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -114,18 +113,18 @@ class FriendRepository(
         val me = uid ?: error("Must be signed in")
         db.collection(FRIEND_LISTS).document(me).set(
             mapOf("ids" to friendIds.sorted(), "updatedAt" to FieldValue.serverTimestamp())
-        ).await()
+        ).awaitWrite()
     }
 
     /** Stops being friends with [uid] (for both of you). */
     suspend fun removeFriend(uid: String) {
         val me = this.uid ?: error("Must be signed in")
-        friendships.document(friendshipId(me, uid)).delete().await()
+        friendships.document(friendshipId(me, uid)).delete().awaitWrite()
     }
 
     /** Declines an incoming request or cancels an outgoing one. */
     suspend fun deleteRequest(request: FriendRequest) {
-        requests.document(request.id).delete().await()
+        requests.document(request.id).delete().awaitWrite()
     }
 
     /**
@@ -135,11 +134,11 @@ class FriendRepository(
     private fun <T : Any> observeDocumentIds(
         query: Query?,
         extract: (DocumentSnapshot) -> T?
-    ): Flow<List<T>> = callbackFlow {
+    ): Flow<List<T>> = firestoreFlow {
         if (query == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {

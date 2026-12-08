@@ -6,7 +6,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.Date
 
@@ -35,12 +34,12 @@ class AvailabilityRepository(
         db.collection(GroupRepository.GROUPS).document(groupId).collection(AVAILABILITY)
 
     /** Your own blocks, soonest first. */
-    fun observeBlocks(): Flow<List<AvailabilityBlock>> = callbackFlow {
+    fun observeBlocks(): Flow<List<AvailabilityBlock>> = firestoreFlow {
         val me = uid
         if (me == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = blocks(me).addSnapshotListener { snapshot, error ->
             if (error != null) {
@@ -74,16 +73,16 @@ class AvailabilityRepository(
                 "repeatWeekly" to block.repeatWeekly,
                 "note" to block.note,
             )
-        ).await()
+        ).awaitWrite()
     }
 
     suspend fun deleteBlock(blockId: String) {
         val me = uid ?: error("Must be signed in")
-        blocks(me).document(blockId).delete().await()
+        blocks(me).document(blockId).delete().awaitWrite()
     }
 
     /** Every member's published schedule in [groupId] (including members who have since left). */
-    fun observeGroupSchedules(groupId: String): Flow<List<MemberAvailability>> = callbackFlow {
+    fun observeGroupSchedules(groupId: String): Flow<List<MemberAvailability>> = firestoreFlow {
         val registration = published(groupId).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -128,13 +127,13 @@ class AvailabilityRepository(
                 },
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-        ).await()
+        ).awaitWrite()
     }
 
     /** Takes your schedule out of a group you've left. */
     suspend fun unpublish(groupId: String) {
         val me = uid ?: return
-        published(groupId).document(me).delete().await()
+        published(groupId).document(me).delete().awaitWrite()
     }
 
     companion object {

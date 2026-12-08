@@ -8,7 +8,6 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -104,13 +103,13 @@ class GroupInviteRepository(
                 "status" to status.firestoreValue,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
-        ).await()
+        ).awaitWrite()
         return status
     }
 
     /** Admins: lets an invite through to the invited person. */
     suspend fun approve(invite: GroupInvite) {
-        invites.document(invite.id).update("status", InviteStatus.AWAITING_INVITEE.firestoreValue).await()
+        invites.document(invite.id).update("status", InviteStatus.AWAITING_INVITEE.firestoreValue).awaitWrite()
     }
 
     /** The invited person joins the group; the invite is removed at the same time. */
@@ -123,20 +122,20 @@ class GroupInviteRepository(
             )
             .delete(invites.document(invite.id))
             .commit()
-            .await()
+            .awaitWrite()
     }
 
     /** Declined by the invited person, rejected by an admin, or cancelled by whoever sent it. */
     suspend fun delete(invite: GroupInvite) {
-        invites.document(invite.id).delete().await()
+        invites.document(invite.id).delete().awaitWrite()
     }
 
     /** Live invites matching [query], with usernames filled in. [query] null emits an empty list. */
-    private fun observe(query: Query?): Flow<List<GroupInvite>> = callbackFlow {
+    private fun observe(query: Query?): Flow<List<GroupInvite>> = firestoreFlow {
         if (query == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {

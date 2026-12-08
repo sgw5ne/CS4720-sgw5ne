@@ -7,7 +7,6 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -71,7 +70,7 @@ class SharedCalendarRepository(
             }
 
     /** Live list from [query]; a listener that fails (e.g. access lost) just goes empty. */
-    private fun observe(query: Query, map: (DocumentSnapshot) -> Event?): Flow<List<Event>> = callbackFlow {
+    private fun observe(query: Query, map: (DocumentSnapshot) -> Event?): Flow<List<Event>> = firestoreFlow {
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 trySend(emptyList())

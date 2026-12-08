@@ -8,7 +8,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -28,12 +27,12 @@ class CategoryRepository(
         db.collection(AuthRepository.USERS).document(uid).collection(CATEGORIES)
 
     /** Your categories, alphabetically, live. */
-    fun observeCategories(): Flow<List<Category>> = callbackFlow {
+    fun observeCategories(): Flow<List<Category>> = firestoreFlow {
         val me = uid
         if (me == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = categories(me).addSnapshotListener { snapshot, error ->
             if (error != null) {
@@ -60,7 +59,7 @@ class CategoryRepository(
                 "shareWithFriends" to saved.shareWithFriends,
                 "sharedGroupIds" to saved.sharedGroupIds,
             )
-        ).await()
+        ).awaitWrite()
         if (category.id.isNotBlank()) syncEvents(me, saved.id, saved)
         return saved.id
     }
@@ -69,7 +68,7 @@ class CategoryRepository(
     suspend fun delete(category: Category) {
         val me = uid ?: error("Must be signed in")
         syncEvents(me, category.id, null)
-        categories(me).document(category.id).delete().await()
+        categories(me).document(category.id).delete().awaitWrite()
     }
 
     /**
@@ -107,7 +106,7 @@ class CategoryRepository(
         writes.chunked(MAX_BATCH_WRITES).forEach { chunk ->
             val batch = db.batch()
             chunk.forEach { it(batch) }
-            batch.commit().await()
+            batch.commit().awaitWrite()
         }
     }
 

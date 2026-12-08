@@ -11,7 +11,6 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -217,7 +216,7 @@ class ChatRepository(
     /** The direct chat with [otherUid], or null if no one has written yet. */
     fun observeDirectChat(otherUid: String): Flow<DirectChat?> {
         val me = uid ?: return flowOf(null)
-        return callbackFlow {
+        return firestoreFlow {
             val registration = directChats.document(chatId(me, otherUid)).addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     close(error)
@@ -231,7 +230,7 @@ class ChatRepository(
 
     suspend fun sendToGroup(groupId: String, text: String) {
         val me = uid ?: error("Must be signed in")
-        groupMessages(groupId).document().set(messageData(me, text)).await()
+        groupMessages(groupId).document().set(messageData(me, text)).awaitWrite()
     }
 
     /**
@@ -272,7 +271,7 @@ class ChatRepository(
             is ChatKey.Group -> db.batch().apply {
                 set(photoRef, photoData)
                 set(message, data)
-            }.commit().await()
+            }.commit().awaitWrite()
             is ChatKey.Direct -> writeDirect(me, key.otherUid, message, data, caption.ifBlank { preview }, photoRef to photoData)
         }
     }
@@ -299,7 +298,7 @@ class ChatRepository(
             is ChatKey.Group -> db.batch().apply {
                 set(audioRef, audioData)
                 set(message, data)
-            }.commit().await()
+            }.commit().awaitWrite()
             is ChatKey.Direct -> writeDirect(me, key.otherUid, message, data, preview, audioRef to audioData)
         }
     }
@@ -341,13 +340,13 @@ class ChatRepository(
         }
         alsoWrite?.let { (ref2, data2) -> batch.set(ref2, data2) }
         batch.set(message, data)
-        batch.commit().await()
+        batch.commit().awaitWrite()
     }
 
     /** Accepts [otherUid]'s message request: it becomes a normal chat. */
     suspend fun acceptRequest(otherUid: String) {
         val me = uid ?: error("Must be signed in")
-        directChats.document(chatId(me, otherUid)).update("status", STATUS_ACTIVE).await()
+        directChats.document(chatId(me, otherUid)).update("status", STATUS_ACTIVE).awaitWrite()
     }
 
     /** Deletes a message request (yours to cancel, or one sent to you), messages and all. */
@@ -357,16 +356,16 @@ class ChatRepository(
         val messages = ref.collection(MESSAGES).get().await().documents
         // A request is short, but stay under the 500-writes-per-batch limit anyway.
         messages.chunked(450).forEach { chunk ->
-            db.batch().apply { chunk.forEach { delete(it.reference) } }.commit().await()
+            db.batch().apply { chunk.forEach { delete(it.reference) } }.commit().awaitWrite()
         }
-        ref.delete().await()
+        ref.delete().awaitWrite()
     }
 
     /** Remembers that you've read [key] up to now. */
     suspend fun markRead(key: ChatKey) {
         val me = uid ?: return
         db.collection(AuthRepository.USERS).document(me).collection(CHAT_READS).document(key.readKey)
-            .set(mapOf("at" to FieldValue.serverTimestamp())).await()
+            .set(mapOf("at" to FieldValue.serverTimestamp())).awaitWrite()
     }
 
     // ---------------------------------------------------------------- helpers
@@ -380,7 +379,7 @@ class ChatRepository(
         return uids.associateWith { nameCache[it].orEmpty() }
     }
 
-    private fun <T : Any> observeQuery(query: Query, extract: (DocumentSnapshot) -> T?): Flow<List<T>> = callbackFlow {
+    private fun <T : Any> observeQuery(query: Query, extract: (DocumentSnapshot) -> T?): Flow<List<T>> = firestoreFlow {
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)

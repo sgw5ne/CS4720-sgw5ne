@@ -10,7 +10,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -55,7 +54,7 @@ object ProfilePhotos {
     }
 
     /** [uid]'s picture, live (for profile pages). */
-    fun observe(uid: String): Flow<ByteArray?> = callbackFlow {
+    fun observe(uid: String): Flow<ByteArray?> = firestoreFlow {
         val registration = FirebaseFirestore.getInstance().collection(COLLECTION).document(uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) return@addSnapshotListener // keep showing what we had

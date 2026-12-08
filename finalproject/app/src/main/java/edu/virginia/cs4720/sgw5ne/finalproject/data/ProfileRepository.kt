@@ -8,7 +8,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /** Someone's public profile: what anyone signed in can see on their profile page. */
@@ -36,7 +35,7 @@ class ProfileRepository(
     private fun userRef(uid: String) = db.collection(AuthRepository.USERS).document(uid)
 
     /** [uid]'s profile, live. Emits null if the account doesn't exist. */
-    fun observeProfile(uid: String): Flow<UserProfile?> = callbackFlow {
+    fun observeProfile(uid: String): Flow<UserProfile?> = firestoreFlow {
         val registration = userRef(uid).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -52,7 +51,7 @@ class ProfileRepository(
         val uid = auth.currentUser?.uid ?: error("Must be signed in")
         userRef(uid).update(
             mapOf("displayName" to displayName.trim(), "pronouns" to pronouns.trim(), "bio" to bio.trim())
-        ).await()
+        ).awaitWrite()
     }
 
     /** Replaces your profile picture with the photo at [uri], shrunk to [PhotoStore.AVATAR_SIDE] px. */
@@ -61,14 +60,14 @@ class ProfileRepository(
         val bytes = PhotoStore.jpeg(resolver, uri, PhotoStore.AVATAR_SIDE, PhotoStore.AVATAR_MAX_BYTES)
         db.collection(ProfilePhotos.COLLECTION).document(uid).set(
             mapOf(PhotoStore.BYTES to PhotoStore.blob(bytes), "updatedAt" to FieldValue.serverTimestamp())
-        ).await()
+        ).awaitWrite()
         ProfilePhotos.set(uid, bytes)
     }
 
     /** Removes your profile picture (back to initials). */
     suspend fun removePhoto() {
         val uid = auth.currentUser?.uid ?: error("Must be signed in")
-        db.collection(ProfilePhotos.COLLECTION).document(uid).delete().await()
+        db.collection(ProfilePhotos.COLLECTION).document(uid).delete().awaitWrite()
         ProfilePhotos.set(uid, null)
     }
 

@@ -10,7 +10,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.ZoneId
@@ -54,7 +53,7 @@ class EventRepository(
         observe(events.whereEqualTo("groupId", groupId), upcomingOnly)
 
     /** One event, live. Emits null if it doesn't exist (e.g. it was deleted). */
-    fun observeEvent(eventId: String): Flow<Event?> = callbackFlow {
+    fun observeEvent(eventId: String): Flow<Event?> = firestoreFlow {
         val registration = events.document(eventId).addSnapshotListener { snapshot, error ->
             if (error != null) {
                 close(error)
@@ -108,7 +107,7 @@ class EventRepository(
             }
         }
         batch.set(ref, data)
-        batch.commit().await()
+        batch.commit().awaitWrite()
     }
 
     /**
@@ -152,19 +151,19 @@ class EventRepository(
             }
         }
         batch.update(ref, details)
-        batch.commit().await()
+        batch.commit().awaitWrite()
     }
 
     /** Adds the current user to the event's going list. */
     suspend fun join(eventId: String) {
         val uid = uid ?: error("Must be signed in")
-        events.document(eventId).update("memberIds", FieldValue.arrayUnion(uid)).await()
+        events.document(eventId).update("memberIds", FieldValue.arrayUnion(uid)).awaitWrite()
     }
 
     /** Removes the current user from the event's going list. */
     suspend fun leave(eventId: String) {
         val uid = uid ?: error("Must be signed in")
-        events.document(eventId).update("memberIds", FieldValue.arrayRemove(uid)).await()
+        events.document(eventId).update("memberIds", FieldValue.arrayRemove(uid)).awaitWrite()
     }
 
     /** Deletes the event and the copies of it shared to groups. */
@@ -180,7 +179,7 @@ class EventRepository(
         mediaDocs.forEach { batch.delete(it) }
         sharedGroupIds.forEach { batch.delete(sharedEventRef(it, eventId)) }
         batch.delete(ref)
-        batch.commit().await()
+        batch.commit().awaitWrite()
     }
 
     private suspend fun myUsername(uid: String): String =
@@ -196,11 +195,11 @@ class EventRepository(
      * Filtering and sorting happen here rather than in the query, so Firestore doesn't
      * need composite indexes.
      */
-    private fun observe(query: Query?, upcomingOnly: Boolean): Flow<List<Event>> = callbackFlow {
+    private fun observe(query: Query?, upcomingOnly: Boolean): Flow<List<Event>> = firestoreFlow {
         if (query == null) {
             trySend(emptyList())
             close()
-            return@callbackFlow
+            return@firestoreFlow
         }
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
